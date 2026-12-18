@@ -5,11 +5,5 @@ ux_icons:
         height: '1em'
         width: '1em'
 
-when@dev:
-    ux_icons:
-        iconify:
-            auto_lock: true
-
-when@prod:
-    ux_icons:
-        ignore_not_found: true
+    iconify:
+        on_demand: false
