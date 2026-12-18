@@ -17,3 +17,8 @@ messenger:
 
         # Route your messages to the transports
         # 'App\Message\YourMessage': async
+
+when@test:
+    messenger:
+        transports:
+            async: 'in-memory://?serialize=true'
