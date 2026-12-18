@@ -109,6 +109,22 @@ even if nothing was imported. Exit code `1` means the run failed or had partial
 failures, which are recorded in the application logs. Exit code `75` means
 another run holds the lock and this run did not start.
 
+### Automatic synchronization worker
+
+After the synchronization message handler is deployed, run a long-lived worker:
+
+```sh
+symfony console messenger:consume scheduler_exchange_rates
+```
+
+The schedule dispatches `App\Message\SynchronizeExchangeRates` every 12 hours
+starting from when the worker starts. Restarting the worker resets the interval;
+missed runs are not replayed. Keep one scheduler worker running and use a process
+manager to restart it if it exits. The schedule does not yet include a message
+handler, so do not start this worker until the handler is available. Inspect the
+schedule with `symfony console debug:scheduler` and handler registration with
+`symfony console debug:messenger`.
+
 ## Build CSS
 
 The Symfony server watches for changes and rebuilds the CSS. TailwindBundle
