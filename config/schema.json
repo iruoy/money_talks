@@ -11735,6 +11735,31 @@
                 },
                 "additionalProperties": false
             },
+            "symfonycasts_reset_password": {
+                "$ref": "#/$defs/types/object_null_or_true",
+                "properties": {
+                    "request_password_repository": {
+                        "$ref": "#/$defs/types/scalar",
+                        "description": "A class that implements ResetPasswordRequestRepositoryInterface - usually your ResetPasswordRequestRepository."
+                    },
+                    "lifetime": {
+                        "$ref": "#/$defs/types/integer",
+                        "default": 3600,
+                        "description": "The length of time in seconds that a password reset request is valid for after it is created."
+                    },
+                    "throttle_limit": {
+                        "$ref": "#/$defs/types/integer",
+                        "default": 3600,
+                        "description": "Another password reset cannot be made faster than this throttle time in seconds."
+                    },
+                    "enable_garbage_collection": {
+                        "$ref": "#/$defs/types/boolean",
+                        "default": true,
+                        "description": "Enable/Disable automatic garbage collection."
+                    }
+                },
+                "additionalProperties": false
+            },
             "symfonycasts_tailwind": {
                 "$ref": "#/$defs/types/object_null_or_true",
                 "properties": {
@@ -13389,6 +13414,9 @@
         "stimulus": {
             "$ref": "#/$defs/nodes/stimulus"
         },
+        "symfonycasts_reset_password": {
+            "$ref": "#/$defs/nodes/symfonycasts_reset_password"
+        },
         "symfonycasts_tailwind": {
             "$ref": "#/$defs/nodes/symfonycasts_tailwind"
         },
@@ -13496,6 +13524,9 @@
                 "services": true,
                 "stimulus": {
                     "$ref": "#/$defs/nodes/stimulus"
+                },
+                "symfonycasts_reset_password": {
+                    "$ref": "#/$defs/nodes/symfonycasts_reset_password"
                 },
                 "symfonycasts_tailwind": {
                     "$ref": "#/$defs/nodes/symfonycasts_tailwind"
@@ -13605,6 +13636,9 @@
                 "stimulus": {
                     "$ref": "#/$defs/nodes/stimulus"
                 },
+                "symfonycasts_reset_password": {
+                    "$ref": "#/$defs/nodes/symfonycasts_reset_password"
+                },
                 "symfonycasts_tailwind": {
                     "$ref": "#/$defs/nodes/symfonycasts_tailwind"
                 },
@@ -13711,6 +13745,9 @@
                 },
                 "stimulus": {
                     "$ref": "#/$defs/nodes/stimulus"
+                },
+                "symfonycasts_reset_password": {
+                    "$ref": "#/$defs/nodes/symfonycasts_reset_password"
                 },
                 "symfonycasts_tailwind": {
                     "$ref": "#/$defs/nodes/symfonycasts_tailwind"

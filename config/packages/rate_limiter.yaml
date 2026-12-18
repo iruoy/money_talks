@@ -1,0 +1,7 @@
+# yaml-language-server: $schema=../schema.json
+rate_limiter:
+    limiters:
+        password_recovery:
+            policy: sliding_window
+            limit: 5
+            interval: '1 hour'
