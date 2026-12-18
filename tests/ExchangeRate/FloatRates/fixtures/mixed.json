@@ -1,0 +1,6 @@
+{
+    "eur": {"code":"EUR","name":"Euro","rate":1.123456789012345678901234567890,"date":"Fri, 18 Dec 2026 22:55:02 GMT","inverseRate": 8.9012345678901234567890E-1},
+    "jpy": null,
+    "gbp": {"code":"GBP","name":"U.K. Pound Sterling","rate":"7.8000e-1","date":"Fri, 18 Dec 2026 22:55:02 GMT","inverseRate":"1.2800E+0"},
+    "chf": {"code":"CHF","name":"Swiss Franc","rate":"0","date":"Fri, 18 Dec 2026 22:55:02 GMT","inverseRate":"1.15269321"}
+}

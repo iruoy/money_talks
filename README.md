@@ -87,6 +87,28 @@ Symfony limits failed sign-ins to five per minute for a username and client
 IP, and 25 per minute across usernames for that IP. IPv6 addresses share
 limits within a /64 network.
 
+## Update exchange rates
+
+Run the database migrations, then synchronize the available FloatRates feeds:
+
+```sh
+symfony console app:exchange-rates:update
+```
+
+`FLOATRATES_ORIGIN` defaults to `https://www.floatrates.com`. To use another
+origin, set an HTTPS URL with no path or port. `LOCK_DSN` defaults to `flock`,
+which prevents overlapping runs on the same host when they share the lock
+directory. If the command can run on multiple hosts, configure each to use
+the same non-expiring lock store, such as a shared PostgreSQL advisory lock
+backend (`postgresql+advisory://...`).
+
+The command reports counts for imported (new or updated pair publications),
+skipped (publications already stored without changes), and failed (discovery,
+download, validation, or storage failures). Exit code `0` means no failures,
+even if nothing was imported. Exit code `1` means the run failed or had partial
+failures, which are recorded in the application logs. Exit code `75` means
+another run holds the lock and this run did not start.
+
 ## Build CSS
 
 The Symfony server watches for changes and rebuilds the CSS. TailwindBundle

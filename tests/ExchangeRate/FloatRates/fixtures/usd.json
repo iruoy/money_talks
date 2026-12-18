@@ -1,0 +1,4 @@
+{
+    "aud": {"code":"AUD","alphaCode":"AUD","numericCode":"036","name":"Australian Dollar","rate":"1.54619088","date":"Fri, 18 Dec 2026 22:55:02 GMT","inverseRate":"0.64675068"},
+    "cad": {"code":"CAD","alphaCode":"CAD","numericCode":"124","name":"Canadian Dollar","rate":"1.44288922","date":"Fri, 18 Dec 2026 22:55:02 GMT","inverseRate":"0.69305390"}
+}
