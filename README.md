@@ -13,12 +13,17 @@ ways to run PostgreSQL 18.
 - For **Docker Compose**, run `docker compose up -d --wait` to start PostgreSQL
   and Mailpit. Symfony CLI detects their connection settings automatically.
 
-Run the migrations and start the application.
+Run the migrations, build the CSS and start the application.
 
 ```sh
 symfony console doctrine:migrations:migrate --no-interaction --allow-no-migration
+symfony console tailwind:build
 symfony serve
 ```
+
+The Symfony server watches for changes and rebuilds the CSS. For a production
+build, run `symfony console tailwind:build --minify --env=prod` before
+`symfony console asset-map:compile --env=prod`.
 
 Open the URL printed by Symfony CLI. Press Ctrl+C to stop the server.
 If you used Docker, run `docker compose down` to stop the services and keep the data.

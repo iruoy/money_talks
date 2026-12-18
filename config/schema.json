@@ -3388,7 +3388,7 @@
                         "$ref": "#/$defs/nodes/web_link"
                     },
                     "lock": {
-                        "$ref": "#/$defs/types/variable"
+                        "$ref": "#/$defs/nodes/lock"
                     },
                     "semaphore": {
                         "$ref": "#/$defs/types/variable"
@@ -3397,7 +3397,7 @@
                         "$ref": "#/$defs/nodes/messenger"
                     },
                     "scheduler": {
-                        "$ref": "#/$defs/types/variable"
+                        "$ref": "#/$defs/nodes/scheduler"
                     },
                     "http_client": {
                         "$ref": "#/$defs/nodes/http_client"
@@ -3409,7 +3409,7 @@
                         "$ref": "#/$defs/nodes/notifier"
                     },
                     "rate_limiter": {
-                        "$ref": "#/$defs/types/variable"
+                        "$ref": "#/$defs/nodes/rate_limiter"
                     },
                     "uid": {
                         "$ref": "#/$defs/types/variable"
@@ -4676,6 +4676,104 @@
                         "redact_except": []
                     },
                     "scoped_clients": []
+                }
+            },
+            "live_component": {
+                "$ref": "#/$defs/types/object_null_or_true",
+                "properties": {
+                    "secret": {
+                        "$ref": "#/$defs/types/scalar",
+                        "default": "%kernel.secret%",
+                        "description": "The secret used to compute fingerprints and checksums"
+                    },
+                    "fetch_credentials": {
+                        "anyOf": [
+                            {
+                                "enum": [
+                                    "same-origin",
+                                    "include",
+                                    "omit"
+                                ]
+                            },
+                            {
+                                "$ref": "#/$defs/types/param"
+                            }
+                        ],
+                        "default": "same-origin",
+                        "description": "The default fetch credentials mode for all Live Components ('same-origin', 'include', 'omit')"
+                    }
+                },
+                "additionalProperties": false,
+                "default": {
+                    "secret": "%kernel.secret%",
+                    "fetch_credentials": "same-origin"
+                }
+            },
+            "lock": {
+                "anyOf": [
+                    {
+                        "$ref": "#/$defs/types/object_null",
+                        "properties": {
+                            "enabled": {
+                                "$ref": "#/$defs/types/boolean",
+                                "default": true
+                            },
+                            "resources": {
+                                "anyOf": [
+                                    {
+                                        "$ref": "#/$defs/types/object_null_or_true",
+                                        "additionalProperties": {
+                                            "$ref": "#/$defs/types/variable",
+                                            "description": "Each store is a DSN, a store keyword, the id of a service holding a connection, or an array with a \"service_id\" key and an \"advisory\" key."
+                                        }
+                                    },
+                                    {
+                                        "type": [
+                                            "string"
+                                        ]
+                                    }
+                                ],
+                                "description": "Defaults to a \"default\" resource using the semaphore store when it is supported, the flock store otherwise."
+                            }
+                        },
+                        "patternProperties": {
+                            "^resource$": {
+                                "$ref": "#/$defs/types/variable"
+                            }
+                        },
+                        "additionalProperties": false
+                    },
+                    {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "additionalProperties": {
+                            "$ref": "#/$defs/types/variable",
+                            "description": "Each store is a DSN, a store keyword, the id of a service holding a connection, or an array with a \"service_id\" key and an \"advisory\" key."
+                        },
+                        "properties": {
+                            "enabled": {
+                                "$ref": "#/$defs/types/boolean",
+                                "default": true
+                            }
+                        },
+                        "propertyNames": {
+                            "not": {
+                                "enum": [
+                                    "resources",
+                                    "resource"
+                                ]
+                            }
+                        }
+                    },
+                    {
+                        "type": [
+                            "string",
+                            "boolean"
+                        ]
+                    }
+                ],
+                "default": {
+                    "enabled": true,
+                    "resources": []
                 }
             },
             "mailer": {
@@ -7164,6 +7262,321 @@
                 },
                 "description": "Property info configuration"
             },
+            "rate_limiter": {
+                "anyOf": [
+                    {
+                        "$ref": "#/$defs/types/object_null",
+                        "properties": {
+                            "enabled": {
+                                "$ref": "#/$defs/types/boolean",
+                                "default": true
+                            },
+                            "builder": {
+                                "$ref": "#/$defs/types/object_null_or_true",
+                                "properties": {
+                                    "lock_factory": {
+                                        "$ref": "#/$defs/types/scalar",
+                                        "default": "auto",
+                                        "description": "The service ID of the lock factory to use with the RateLimiterBuilder."
+                                    },
+                                    "cache_pool": {
+                                        "$ref": "#/$defs/types/scalar",
+                                        "default": "cache.rate_limiter",
+                                        "description": "The cache pool to use with RateLimiterBuilder."
+                                    },
+                                    "storage_service": {
+                                        "$ref": "#/$defs/types/scalar",
+                                        "default": null,
+                                        "description": "The service ID of a custom storage implementation, this precedes any configured \"cache_pool\"."
+                                    }
+                                },
+                                "additionalProperties": false,
+                                "default": {
+                                    "lock_factory": "auto",
+                                    "cache_pool": "cache.rate_limiter",
+                                    "storage_service": null
+                                },
+                                "description": "Configuration for the RateLimiterBuilder service."
+                            },
+                            "limiters": {
+                                "$ref": "#/$defs/types/object_null_or_true",
+                                "additionalProperties": {
+                                    "$ref": "#/$defs/types/object_null_or_true",
+                                    "properties": {
+                                        "lock_factory": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "default": "auto",
+                                            "description": "The service ID of the lock factory used by this limiter (or null to disable locking)."
+                                        },
+                                        "cache_pool": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "default": "cache.rate_limiter",
+                                            "description": "The cache pool to use for storing the current limiter state."
+                                        },
+                                        "storage_service": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "default": null,
+                                            "description": "The service ID of a custom storage implementation, this precedes any configured \"cache_pool\"."
+                                        },
+                                        "policy": {
+                                            "anyOf": [
+                                                {
+                                                    "enum": [
+                                                        "fixed_window",
+                                                        "token_bucket",
+                                                        "sliding_window",
+                                                        "compound",
+                                                        "no_limit"
+                                                    ]
+                                                },
+                                                {
+                                                    "$ref": "#/$defs/types/param"
+                                                }
+                                            ],
+                                            "description": "The algorithm to be used by this limiter."
+                                        },
+                                        "limiters": {
+                                            "anyOf": [
+                                                {
+                                                    "$ref": "#/$defs/types/object_null_or_true",
+                                                    "additionalProperties": {
+                                                        "$ref": "#/$defs/types/object_null_or_true",
+                                                        "properties": {
+                                                            "key": {
+                                                                "$ref": "#/$defs/types/scalar",
+                                                                "default": null,
+                                                                "description": "The key to pass to this limiter, instead of the one passed to the compound limiter's create() method."
+                                                            }
+                                                        },
+                                                        "additionalProperties": false
+                                                    }
+                                                },
+                                                {
+                                                    "$ref": "#/$defs/types/array_null_or_true",
+                                                    "items": {
+                                                        "type": [
+                                                            "string"
+                                                        ]
+                                                    }
+                                                },
+                                                {
+                                                    "type": [
+                                                        "string"
+                                                    ]
+                                                }
+                                            ],
+                                            "description": "The limiters to use when using the \"compound\" policy."
+                                        },
+                                        "limit": {
+                                            "$ref": "#/$defs/types/integer",
+                                            "description": "The maximum allowed hits in a fixed interval or burst."
+                                        },
+                                        "interval": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "description": "Configures the fixed interval if \"policy\" is set to \"fixed_window\" or \"sliding_window\". The value must be a number followed by \"second\", \"minute\", \"hour\", \"day\", \"week\" or \"month\" (or their plural equivalent)."
+                                        },
+                                        "rate": {
+                                            "$ref": "#/$defs/types/object_null_or_true",
+                                            "properties": {
+                                                "interval": {
+                                                    "$ref": "#/$defs/types/scalar",
+                                                    "description": "Configures the rate interval. The value must be a number followed by \"second\", \"minute\", \"hour\", \"day\", \"week\" or \"month\" (or their plural equivalent)."
+                                                },
+                                                "amount": {
+                                                    "$ref": "#/$defs/types/integer",
+                                                    "default": 1,
+                                                    "description": "Amount of tokens to add each interval."
+                                                }
+                                            },
+                                            "additionalProperties": false,
+                                            "description": "Configures the fill rate if \"policy\" is set to \"token_bucket\"."
+                                        },
+                                        "anchor_at": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "default": null,
+                                            "description": "Aligns the \"fixed_window\" policy to a calendar (e.g. \"2024-01-05 00:00:00 UTC\" combined with `interval: 1 month` resets the counter on the 5th of each month). UTC if not specified."
+                                        }
+                                    },
+                                    "patternProperties": {
+                                        "^limiter$": {
+                                            "$ref": "#/$defs/types/variable"
+                                        }
+                                    },
+                                    "additionalProperties": false
+                                }
+                            }
+                        },
+                        "patternProperties": {
+                            "^limiter$": {
+                                "$ref": "#/$defs/types/variable"
+                            }
+                        },
+                        "additionalProperties": false
+                    },
+                    {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "additionalProperties": {
+                            "$ref": "#/$defs/types/object_null_or_true",
+                            "properties": {
+                                "lock_factory": {
+                                    "$ref": "#/$defs/types/scalar",
+                                    "default": "auto",
+                                    "description": "The service ID of the lock factory used by this limiter (or null to disable locking)."
+                                },
+                                "cache_pool": {
+                                    "$ref": "#/$defs/types/scalar",
+                                    "default": "cache.rate_limiter",
+                                    "description": "The cache pool to use for storing the current limiter state."
+                                },
+                                "storage_service": {
+                                    "$ref": "#/$defs/types/scalar",
+                                    "default": null,
+                                    "description": "The service ID of a custom storage implementation, this precedes any configured \"cache_pool\"."
+                                },
+                                "policy": {
+                                    "anyOf": [
+                                        {
+                                            "enum": [
+                                                "fixed_window",
+                                                "token_bucket",
+                                                "sliding_window",
+                                                "compound",
+                                                "no_limit"
+                                            ]
+                                        },
+                                        {
+                                            "$ref": "#/$defs/types/param"
+                                        }
+                                    ],
+                                    "description": "The algorithm to be used by this limiter."
+                                },
+                                "limiters": {
+                                    "anyOf": [
+                                        {
+                                            "$ref": "#/$defs/types/object_null_or_true",
+                                            "additionalProperties": {
+                                                "$ref": "#/$defs/types/object_null_or_true",
+                                                "properties": {
+                                                    "key": {
+                                                        "$ref": "#/$defs/types/scalar",
+                                                        "default": null,
+                                                        "description": "The key to pass to this limiter, instead of the one passed to the compound limiter's create() method."
+                                                    }
+                                                },
+                                                "additionalProperties": false
+                                            }
+                                        },
+                                        {
+                                            "$ref": "#/$defs/types/array_null_or_true",
+                                            "items": {
+                                                "type": [
+                                                    "string"
+                                                ]
+                                            }
+                                        },
+                                        {
+                                            "type": [
+                                                "string"
+                                            ]
+                                        }
+                                    ],
+                                    "description": "The limiters to use when using the \"compound\" policy."
+                                },
+                                "limit": {
+                                    "$ref": "#/$defs/types/integer",
+                                    "description": "The maximum allowed hits in a fixed interval or burst."
+                                },
+                                "interval": {
+                                    "$ref": "#/$defs/types/scalar",
+                                    "description": "Configures the fixed interval if \"policy\" is set to \"fixed_window\" or \"sliding_window\". The value must be a number followed by \"second\", \"minute\", \"hour\", \"day\", \"week\" or \"month\" (or their plural equivalent)."
+                                },
+                                "rate": {
+                                    "$ref": "#/$defs/types/object_null_or_true",
+                                    "properties": {
+                                        "interval": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "description": "Configures the rate interval. The value must be a number followed by \"second\", \"minute\", \"hour\", \"day\", \"week\" or \"month\" (or their plural equivalent)."
+                                        },
+                                        "amount": {
+                                            "$ref": "#/$defs/types/integer",
+                                            "default": 1,
+                                            "description": "Amount of tokens to add each interval."
+                                        }
+                                    },
+                                    "additionalProperties": false,
+                                    "description": "Configures the fill rate if \"policy\" is set to \"token_bucket\"."
+                                },
+                                "anchor_at": {
+                                    "$ref": "#/$defs/types/scalar",
+                                    "default": null,
+                                    "description": "Aligns the \"fixed_window\" policy to a calendar (e.g. \"2024-01-05 00:00:00 UTC\" combined with `interval: 1 month` resets the counter on the 5th of each month). UTC if not specified."
+                                }
+                            },
+                            "patternProperties": {
+                                "^limiter$": {
+                                    "$ref": "#/$defs/types/variable"
+                                }
+                            },
+                            "additionalProperties": false
+                        },
+                        "properties": {
+                            "enabled": {
+                                "$ref": "#/$defs/types/boolean",
+                                "default": true
+                            },
+                            "builder": {
+                                "$ref": "#/$defs/types/object_null_or_true",
+                                "properties": {
+                                    "lock_factory": {
+                                        "$ref": "#/$defs/types/scalar",
+                                        "default": "auto",
+                                        "description": "The service ID of the lock factory to use with the RateLimiterBuilder."
+                                    },
+                                    "cache_pool": {
+                                        "$ref": "#/$defs/types/scalar",
+                                        "default": "cache.rate_limiter",
+                                        "description": "The cache pool to use with RateLimiterBuilder."
+                                    },
+                                    "storage_service": {
+                                        "$ref": "#/$defs/types/scalar",
+                                        "default": null,
+                                        "description": "The service ID of a custom storage implementation, this precedes any configured \"cache_pool\"."
+                                    }
+                                },
+                                "additionalProperties": false,
+                                "default": {
+                                    "lock_factory": "auto",
+                                    "cache_pool": "cache.rate_limiter",
+                                    "storage_service": null
+                                },
+                                "description": "Configuration for the RateLimiterBuilder service."
+                            }
+                        },
+                        "propertyNames": {
+                            "not": {
+                                "enum": [
+                                    "limiters",
+                                    "limiter"
+                                ]
+                            }
+                        }
+                    },
+                    {
+                        "type": [
+                            "boolean"
+                        ]
+                    }
+                ],
+                "default": {
+                    "enabled": true,
+                    "builder": {
+                        "lock_factory": "auto",
+                        "cache_pool": "cache.rate_limiter",
+                        "storage_service": null
+                    },
+                    "limiters": []
+                }
+            },
             "router": {
                 "anyOf": [
                     {
@@ -7217,6 +7630,65 @@
                     "http_port": 80,
                     "https_port": 443,
                     "utf8": true
+                }
+            },
+            "scheduler": {
+                "anyOf": [
+                    {
+                        "$ref": "#/$defs/types/object_null",
+                        "properties": {
+                            "enabled": {
+                                "$ref": "#/$defs/types/boolean",
+                                "default": true
+                            },
+                            "use_messenger_routing": {
+                                "$ref": "#/$defs/types/boolean_null",
+                                "default": null,
+                                "description": "Whether scheduled messages are routed to the Messenger senders configured for their class, as any other dispatched message is. A class with no sender configured still runs in the scheduler worker, and a \"transports\" option set on a task still wins."
+                            },
+                            "schedules": {
+                                "$ref": "#/$defs/types/object_null_or_true",
+                                "additionalProperties": {
+                                    "$ref": "#/$defs/types/object_null_or_true",
+                                    "properties": {
+                                        "stateful": {
+                                            "$ref": "#/$defs/types/boolean",
+                                            "default": false,
+                                            "description": "Whether the schedule keeps its state in the \"cache.scheduler\" pool and, when locks are enabled, runs in only one worker at a time."
+                                        },
+                                        "cache_pool": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "default": null,
+                                            "description": "The cache pool that stores the state of the schedule, so that a restarted worker resumes where the previous one stopped."
+                                        },
+                                        "lock_factory": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "default": null,
+                                            "description": "The service ID of the lock factory used to run the schedule in only one worker at a time."
+                                        },
+                                        "process_only_last_missed_run": {
+                                            "$ref": "#/$defs/types/boolean",
+                                            "default": false,
+                                            "description": "Whether a task that missed several runs runs only once instead of once per missed run."
+                                        }
+                                    },
+                                    "additionalProperties": false
+                                },
+                                "description": "Options of the schedules, keyed by schedule name, whether their tasks are declared with attributes or returned by a schedule provider."
+                            }
+                        },
+                        "additionalProperties": false
+                    },
+                    {
+                        "type": [
+                            "boolean"
+                        ]
+                    }
+                ],
+                "default": {
+                    "enabled": true,
+                    "use_messenger_routing": null,
+                    "schedules": []
                 }
             },
             "security": {
@@ -11263,6 +11735,70 @@
                 },
                 "additionalProperties": false
             },
+            "symfonycasts_tailwind": {
+                "$ref": "#/$defs/types/object_null_or_true",
+                "properties": {
+                    "input_css": {
+                        "$ref": "#/$defs/types/variable",
+                        "default": [
+                            "%kernel.project_dir%/assets/styles/app.css"
+                        ],
+                        "description": "Paths to CSS files to process through Tailwind"
+                    },
+                    "config_file": {
+                        "$ref": "#/$defs/types/scalar",
+                        "default": "%kernel.project_dir%/tailwind.config.js",
+                        "description": "Path to the tailwind.config.js file"
+                    },
+                    "binary": {
+                        "$ref": "#/$defs/types/scalar",
+                        "default": null,
+                        "description": "The tailwind binary to use instead of downloading a new one"
+                    },
+                    "binary_version": {
+                        "$ref": "#/$defs/types/scalar",
+                        "default": null,
+                        "description": "Tailwind CLI version to download - required unless \"binary\" is set (run \"tailwind:init\" to configure)"
+                    },
+                    "binary_platform": {
+                        "anyOf": [
+                            {
+                                "enum": [
+                                    "auto",
+                                    "linux-arm64",
+                                    "linux-arm64-musl",
+                                    "linux-x64",
+                                    "linux-x64-musl",
+                                    "macos-arm64",
+                                    "macos-x64",
+                                    "windows-x64"
+                                ]
+                            },
+                            {
+                                "$ref": "#/$defs/types/param"
+                            }
+                        ],
+                        "default": "auto",
+                        "description": "Tailwind CLI platform to download - \"auto\" will try to detect the platform automatically"
+                    },
+                    "postcss_config_file": {
+                        "$ref": "#/$defs/types/scalar",
+                        "default": null,
+                        "description": "Path to PostCSS config file which is passed to the Tailwind CLI"
+                    },
+                    "strict_mode": {
+                        "$ref": "#/$defs/types/boolean_null",
+                        "default": null,
+                        "description": "When enabled, an exception will be thrown if there are no built assets (default: false in `test` env, true otherwise)"
+                    },
+                    "process_timeout": {
+                        "$ref": "#/$defs/types/integer",
+                        "default": 60,
+                        "description": "Timeout in seconds for the Tailwind build process - use \"0\" to disable"
+                    }
+                },
+                "additionalProperties": false
+            },
             "translation": {
                 "anyOf": [
                     {
@@ -11848,6 +12384,71 @@
                 },
                 "additionalProperties": false
             },
+            "twig_component": {
+                "$ref": "#/$defs/types/object_null_or_true",
+                "properties": {
+                    "defaults": {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "additionalProperties": {
+                            "anyOf": [
+                                {
+                                    "$ref": "#/$defs/types/object_null_or_true",
+                                    "properties": {
+                                        "template_directory": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "default": "components"
+                                        },
+                                        "name_prefix": {
+                                            "$ref": "#/$defs/types/scalar",
+                                            "default": ""
+                                        }
+                                    },
+                                    "additionalProperties": false
+                                },
+                                {
+                                    "type": [
+                                        "string"
+                                    ]
+                                }
+                            ]
+                        }
+                    },
+                    "anonymous_template_directory": {
+                        "$ref": "#/$defs/types/scalar",
+                        "description": "Defaults to `components`"
+                    },
+                    "profiler": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/types/object_null",
+                                "properties": {
+                                    "enabled": {
+                                        "$ref": "#/$defs/types/boolean",
+                                        "default": "%kernel.debug%"
+                                    },
+                                    "collect_components": {
+                                        "$ref": "#/$defs/types/boolean",
+                                        "default": true,
+                                        "description": "Collect components instances"
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            {
+                                "type": [
+                                    "boolean"
+                                ]
+                            }
+                        ],
+                        "default": {
+                            "enabled": "%kernel.debug%",
+                            "collect_components": true
+                        },
+                        "description": "Enables the profiler for Twig Component"
+                    }
+                },
+                "additionalProperties": false
+            },
             "twig_extra": {
                 "$ref": "#/$defs/types/object_null_or_true",
                 "properties": {
@@ -11880,7 +12481,7 @@
                                 "properties": {
                                     "enabled": {
                                         "$ref": "#/$defs/types/boolean",
-                                        "default": false
+                                        "default": true
                                     }
                                 },
                                 "additionalProperties": false
@@ -11892,7 +12493,7 @@
                             }
                         ],
                         "default": {
-                            "enabled": false
+                            "enabled": true
                         }
                     },
                     "markdown": {
@@ -12157,6 +12758,267 @@
                     "enabled": true,
                     "aliases": []
                 }
+            },
+            "ux_icons": {
+                "$ref": "#/$defs/types/object_null_or_true",
+                "properties": {
+                    "icon_dir": {
+                        "$ref": "#/$defs/types/scalar",
+                        "default": "%kernel.project_dir%/assets/icons",
+                        "description": "The local directory where icons are stored."
+                    },
+                    "default_icon_attributes": {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "additionalProperties": {
+                            "$ref": "#/$defs/types/scalar"
+                        },
+                        "default": {
+                            "fill": "currentColor"
+                        },
+                        "description": "Default attributes to add to all icons.",
+                        "examples": [
+                            {
+                                "class": "icon"
+                            }
+                        ]
+                    },
+                    "icon_sets": {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "additionalProperties": {
+                            "$ref": "#/$defs/types/object_null_or_true",
+                            "properties": {
+                                "path": {
+                                    "$ref": "#/$defs/types/scalar",
+                                    "description": "The local icon set directory path.\n(cannot be used with 'alias')",
+                                    "examples": [
+                                        "%kernel.project_dir%/assets/svg/acme"
+                                    ]
+                                },
+                                "alias": {
+                                    "$ref": "#/$defs/types/scalar",
+                                    "description": "The remote icon set identifier.\n(cannot be used with 'path')",
+                                    "examples": [
+                                        "simple-icons"
+                                    ]
+                                },
+                                "icon_attributes": {
+                                    "$ref": "#/$defs/types/object_null_or_true",
+                                    "additionalProperties": {
+                                        "$ref": "#/$defs/types/scalar"
+                                    },
+                                    "description": "Override default icon attributes for icons in this set.",
+                                    "examples": [
+                                        {
+                                            "class": "icon icon-acme",
+                                            "fill": "none"
+                                        }
+                                    ]
+                                },
+                                "suffixes": {
+                                    "$ref": "#/$defs/types/object_null_or_true",
+                                    "additionalProperties": {
+                                        "$ref": "#/$defs/types/object_null_or_true",
+                                        "properties": {
+                                            "icon_attributes": {
+                                                "$ref": "#/$defs/types/object_null_or_true",
+                                                "additionalProperties": {
+                                                    "$ref": "#/$defs/types/scalar"
+                                                },
+                                                "description": "Attributes for icons matching this suffix."
+                                            }
+                                        },
+                                        "additionalProperties": false,
+                                        "description": "The suffix name (e.g. \"solid\", \"20-solid\")"
+                                    },
+                                    "description": "Suffix-based attributes (following Iconify naming conventions).\nhttps://iconify.design/docs/libraries/tools/icon-set/themes.html"
+                                }
+                            },
+                            "additionalProperties": false,
+                            "description": "the icon set prefix (e.g. \"acme\")"
+                        },
+                        "description": "Icon sets configuration."
+                    },
+                    "aliases": {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "additionalProperties": {
+                            "$ref": "#/$defs/types/string_null"
+                        },
+                        "description": "Icon aliases (map of alias => full name).",
+                        "examples": [
+                            {
+                                "dots": "clarity:ellipsis-horizontal-line",
+                                "privacy": "bi:cookie"
+                            }
+                        ]
+                    },
+                    "iconify": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/types/object_null",
+                                "properties": {
+                                    "enabled": {
+                                        "$ref": "#/$defs/types/boolean",
+                                        "default": true
+                                    },
+                                    "on_demand": {
+                                        "$ref": "#/$defs/types/boolean",
+                                        "default": true,
+                                        "description": "Whether to download icons \"on demand\"."
+                                    },
+                                    "auto_lock": {
+                                        "$ref": "#/$defs/types/boolean",
+                                        "default": false,
+                                        "description": "Persist \"on demand\" icons to the local icon directory (see \"icon_dir\").\nRecommended in dev only. Requires \"on_demand\" to be enabled."
+                                    },
+                                    "endpoint": {
+                                        "$ref": "#/$defs/types/scalar",
+                                        "default": "https://api.iconify.design",
+                                        "description": "The endpoint for the Iconify icons API."
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            {
+                                "type": [
+                                    "boolean"
+                                ]
+                            }
+                        ],
+                        "default": {
+                            "enabled": true,
+                            "on_demand": true,
+                            "auto_lock": false,
+                            "endpoint": "https://api.iconify.design"
+                        },
+                        "description": "Configuration for the remote icon service."
+                    },
+                    "ignore_not_found": {
+                        "$ref": "#/$defs/types/boolean",
+                        "default": false,
+                        "description": "Ignore error when an icon is not found.\nSet to 'true' to fail silently."
+                    }
+                },
+                "additionalProperties": false
+            },
+            "ux_toolkit": {
+                "$ref": "#/$defs/types/object_null_or_true",
+                "properties": {
+                    "components": {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "properties": {
+                            "dir": {
+                                "$ref": "#/$defs/types/scalar",
+                                "default": "templates/components",
+                                "description": "The directory TwigComponent loads anonymous components from, relative to the project directory. It must match your configuration: the Twig \"default_path\" followed by the TwigComponent \"anonymous_template_directory\".",
+                                "examples": [
+                                    "templates/ui"
+                                ]
+                            },
+                            "subdirectory": {
+                                "$ref": "#/$defs/types/scalar",
+                                "default": null,
+                                "description": "A subdirectory of \"dir\" to install the components in. Their names get it as a prefix, which the installer adds to the copied files, e.g. \"<twig:ui:Button>\" for \"ui\".",
+                                "examples": [
+                                    "ui"
+                                ]
+                            }
+                        },
+                        "additionalProperties": false,
+                        "default": {
+                            "dir": "templates/components",
+                            "subdirectory": null
+                        },
+                        "description": "Where \"ux:install\" installs the Twig components of recipes."
+                    },
+                    "controllers": {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "properties": {
+                            "dir": {
+                                "$ref": "#/$defs/types/scalar",
+                                "default": "assets/controllers",
+                                "description": "The directory your Stimulus setup loads controllers from, relative to the project directory. It must match your configuration: an entry of \"stimulus.controller_paths\" with AssetMapper, the \"controllersDir\" option with Reprise, or the directory passed to \"require.context()\" with Webpack Encore.",
+                                "examples": [
+                                    "assets/js/controllers"
+                                ]
+                            },
+                            "subdirectory": {
+                                "$ref": "#/$defs/types/scalar",
+                                "default": null,
+                                "description": "A subdirectory of \"dir\" to install the controllers in. Their identifiers get it as a prefix, which the installer adds to the copied files, e.g. \"ui--dialog\" for \"ui\".",
+                                "examples": [
+                                    "ui"
+                                ]
+                            }
+                        },
+                        "additionalProperties": false,
+                        "default": {
+                            "dir": "assets/controllers",
+                            "subdirectory": null
+                        },
+                        "description": "Where \"ux:install\" installs the Stimulus controllers of recipes."
+                    },
+                    "preview": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/types/object_null",
+                                "properties": {
+                                    "enabled": {
+                                        "$ref": "#/$defs/types/boolean",
+                                        "default": false
+                                    },
+                                    "kits": {
+                                        "anyOf": [
+                                            {
+                                                "$ref": "#/$defs/types/array_null_or_true",
+                                                "items": {
+                                                    "$ref": "#/$defs/types/scalar"
+                                                }
+                                            },
+                                            {
+                                                "$ref": "#/$defs/types/object_null_or_true",
+                                                "additionalProperties": {
+                                                    "$ref": "#/$defs/types/scalar"
+                                                }
+                                            }
+                                        ],
+                                        "description": "The kits to preview: names of kits shipped with the Toolkit, or directories of external kits, absolute or relative to the project directory. Defaults to every kit shipped with the Toolkit."
+                                    },
+                                    "importmap_aliases": {
+                                        "$ref": "#/$defs/types/object_null_or_true",
+                                        "additionalProperties": {
+                                            "$ref": "#/$defs/types/object_null_or_true",
+                                            "additionalProperties": {
+                                                "$ref": "#/$defs/types/scalar"
+                                            }
+                                        },
+                                        "description": "Per previewed kit, the importmap entries to use in place of the importmap packages it declares, to preview it with another version of a package than the application requires. The scripts of the kit import the entry instead of the package, and its Tailwind entry reads the files of the entry.",
+                                        "examples": [
+                                            {
+                                                "flowbite-4": {
+                                                    "flowbite": "flowbite-4",
+                                                    "flowbite/dist/flowbite.min.css": "flowbite-4/dist/flowbite.css"
+                                                }
+                                            }
+                                        ]
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            {
+                                "type": [
+                                    "boolean"
+                                ]
+                            }
+                        ],
+                        "default": {
+                            "enabled": false,
+                            "kits": [],
+                            "importmap_aliases": []
+                        },
+                        "description": "Wires the preview assets of kits into AssetMapper, Tailwind and the importmap."
+                    }
+                },
+                "additionalProperties": false
             },
             "validation": {
                 "anyOf": [
@@ -12485,6 +13347,12 @@
         "http_client": {
             "$ref": "#/$defs/nodes/http_client"
         },
+        "live_component": {
+            "$ref": "#/$defs/nodes/live_component"
+        },
+        "lock": {
+            "$ref": "#/$defs/nodes/lock"
+        },
         "mailer": {
             "$ref": "#/$defs/nodes/mailer"
         },
@@ -12503,8 +13371,14 @@
         "property_info": {
             "$ref": "#/$defs/nodes/property_info"
         },
+        "rate_limiter": {
+            "$ref": "#/$defs/nodes/rate_limiter"
+        },
         "router": {
             "$ref": "#/$defs/nodes/router"
+        },
+        "scheduler": {
+            "$ref": "#/$defs/nodes/scheduler"
         },
         "security": {
             "$ref": "#/$defs/nodes/security"
@@ -12515,6 +13389,9 @@
         "stimulus": {
             "$ref": "#/$defs/nodes/stimulus"
         },
+        "symfonycasts_tailwind": {
+            "$ref": "#/$defs/nodes/symfonycasts_tailwind"
+        },
         "translation": {
             "$ref": "#/$defs/nodes/translation"
         },
@@ -12524,11 +13401,20 @@
         "twig": {
             "$ref": "#/$defs/nodes/twig"
         },
+        "twig_component": {
+            "$ref": "#/$defs/nodes/twig_component"
+        },
         "twig_extra": {
             "$ref": "#/$defs/nodes/twig_extra"
         },
         "type_info": {
             "$ref": "#/$defs/nodes/type_info"
+        },
+        "ux_icons": {
+            "$ref": "#/$defs/nodes/ux_icons"
+        },
+        "ux_toolkit": {
+            "$ref": "#/$defs/nodes/ux_toolkit"
         },
         "validation": {
             "$ref": "#/$defs/nodes/validation"
@@ -12564,6 +13450,12 @@
                     "$ref": "#/$defs/nodes/http_client"
                 },
                 "imports": true,
+                "live_component": {
+                    "$ref": "#/$defs/nodes/live_component"
+                },
+                "lock": {
+                    "$ref": "#/$defs/nodes/lock"
+                },
                 "mailer": {
                     "$ref": "#/$defs/nodes/mailer"
                 },
@@ -12586,8 +13478,14 @@
                 "property_info": {
                     "$ref": "#/$defs/nodes/property_info"
                 },
+                "rate_limiter": {
+                    "$ref": "#/$defs/nodes/rate_limiter"
+                },
                 "router": {
                     "$ref": "#/$defs/nodes/router"
+                },
+                "scheduler": {
+                    "$ref": "#/$defs/nodes/scheduler"
                 },
                 "security": {
                     "$ref": "#/$defs/nodes/security"
@@ -12599,6 +13497,9 @@
                 "stimulus": {
                     "$ref": "#/$defs/nodes/stimulus"
                 },
+                "symfonycasts_tailwind": {
+                    "$ref": "#/$defs/nodes/symfonycasts_tailwind"
+                },
                 "translation": {
                     "$ref": "#/$defs/nodes/translation"
                 },
@@ -12608,11 +13509,20 @@
                 "twig": {
                     "$ref": "#/$defs/nodes/twig"
                 },
+                "twig_component": {
+                    "$ref": "#/$defs/nodes/twig_component"
+                },
                 "twig_extra": {
                     "$ref": "#/$defs/nodes/twig_extra"
                 },
                 "type_info": {
                     "$ref": "#/$defs/nodes/type_info"
+                },
+                "ux_icons": {
+                    "$ref": "#/$defs/nodes/ux_icons"
+                },
+                "ux_toolkit": {
+                    "$ref": "#/$defs/nodes/ux_toolkit"
                 },
                 "validation": {
                     "$ref": "#/$defs/nodes/validation"
@@ -12651,6 +13561,12 @@
                     "$ref": "#/$defs/nodes/http_client"
                 },
                 "imports": true,
+                "live_component": {
+                    "$ref": "#/$defs/nodes/live_component"
+                },
+                "lock": {
+                    "$ref": "#/$defs/nodes/lock"
+                },
                 "mailer": {
                     "$ref": "#/$defs/nodes/mailer"
                 },
@@ -12670,8 +13586,14 @@
                 "property_info": {
                     "$ref": "#/$defs/nodes/property_info"
                 },
+                "rate_limiter": {
+                    "$ref": "#/$defs/nodes/rate_limiter"
+                },
                 "router": {
                     "$ref": "#/$defs/nodes/router"
+                },
+                "scheduler": {
+                    "$ref": "#/$defs/nodes/scheduler"
                 },
                 "security": {
                     "$ref": "#/$defs/nodes/security"
@@ -12683,6 +13605,9 @@
                 "stimulus": {
                     "$ref": "#/$defs/nodes/stimulus"
                 },
+                "symfonycasts_tailwind": {
+                    "$ref": "#/$defs/nodes/symfonycasts_tailwind"
+                },
                 "translation": {
                     "$ref": "#/$defs/nodes/translation"
                 },
@@ -12692,11 +13617,20 @@
                 "twig": {
                     "$ref": "#/$defs/nodes/twig"
                 },
+                "twig_component": {
+                    "$ref": "#/$defs/nodes/twig_component"
+                },
                 "twig_extra": {
                     "$ref": "#/$defs/nodes/twig_extra"
                 },
                 "type_info": {
                     "$ref": "#/$defs/nodes/type_info"
+                },
+                "ux_icons": {
+                    "$ref": "#/$defs/nodes/ux_icons"
+                },
+                "ux_toolkit": {
+                    "$ref": "#/$defs/nodes/ux_toolkit"
                 },
                 "validation": {
                     "$ref": "#/$defs/nodes/validation"
@@ -12736,6 +13670,12 @@
                 "http_client": {
                     "$ref": "#/$defs/nodes/http_client"
                 },
+                "live_component": {
+                    "$ref": "#/$defs/nodes/live_component"
+                },
+                "lock": {
+                    "$ref": "#/$defs/nodes/lock"
+                },
                 "mailer": {
                     "$ref": "#/$defs/nodes/mailer"
                 },
@@ -12754,8 +13694,14 @@
                 "property_info": {
                     "$ref": "#/$defs/nodes/property_info"
                 },
+                "rate_limiter": {
+                    "$ref": "#/$defs/nodes/rate_limiter"
+                },
                 "router": {
                     "$ref": "#/$defs/nodes/router"
+                },
+                "scheduler": {
+                    "$ref": "#/$defs/nodes/scheduler"
                 },
                 "security": {
                     "$ref": "#/$defs/nodes/security"
@@ -12766,6 +13712,9 @@
                 "stimulus": {
                     "$ref": "#/$defs/nodes/stimulus"
                 },
+                "symfonycasts_tailwind": {
+                    "$ref": "#/$defs/nodes/symfonycasts_tailwind"
+                },
                 "translation": {
                     "$ref": "#/$defs/nodes/translation"
                 },
@@ -12775,11 +13724,20 @@
                 "twig": {
                     "$ref": "#/$defs/nodes/twig"
                 },
+                "twig_component": {
+                    "$ref": "#/$defs/nodes/twig_component"
+                },
                 "twig_extra": {
                     "$ref": "#/$defs/nodes/twig_extra"
                 },
                 "type_info": {
                     "$ref": "#/$defs/nodes/type_info"
+                },
+                "ux_icons": {
+                    "$ref": "#/$defs/nodes/ux_icons"
+                },
+                "ux_toolkit": {
+                    "$ref": "#/$defs/nodes/ux_toolkit"
                 },
                 "validation": {
                     "$ref": "#/$defs/nodes/validation"
