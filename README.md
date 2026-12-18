@@ -65,6 +65,28 @@ command stops. Pass only the username on the command line.
 The list command prints usernames only. Delete defaults to no and only deletes
 the account when you answer `yes` or `y`.
 
+## Sign-in security
+
+Select **Remember me** on a trusted device to stay signed in after the session
+ends. The signed cookie lasts 30 days. Signing out clears the cookie on that
+device. Changing a user's password invalidates that user's existing cookies.
+The IP allowlist still applies.
+
+Set `APP_SECRET` to a private random value in production. Generate one with
+`symfony php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'` and store it in
+the deployment environment or Symfony's secrets vault. Do not reuse the
+development or test values. Use the same secret on all instances. Changing
+the secret invalidates all remember-me cookies.
+
+Serve production over HTTPS. Symfony sets `Secure` on HTTPS requests and
+uses `HttpOnly` and `SameSite=Lax` for remember-me cookies. If a trusted proxy
+terminates TLS, configure it to replace `x-forwarded-proto` and include that
+header in `SYMFONY_TRUSTED_HEADERS`.
+
+Symfony limits failed sign-ins to five per minute for a username and client
+IP, and 25 per minute across usernames for that IP. IPv6 addresses share
+limits within a /64 network.
+
 ## Build CSS
 
 The Symfony server watches for changes and rebuilds the CSS. TailwindBundle

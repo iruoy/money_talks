@@ -18,6 +18,10 @@
                     <twig:Label for="password">{{ 'Password'|trans }}</twig:Label>
                     <twig:Input class="w-full" id="password" name="_password" type="password" autocomplete="current-password" required/>
                 </div>
+                <twig:Label for="remember_me">
+                    <twig:Checkbox id="remember_me" name="_remember_me" color="primary"/>
+                    {{ 'Remember me'|trans }}
+                </twig:Label>
                 <input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('authenticate') }}">
                 <twig:Button type="submit" color="primary">{{ 'Sign in'|trans }}</twig:Button>
             </form>

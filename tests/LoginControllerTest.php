@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests;
 
+use App\Command\ChangeUserPasswordCommand;
 use App\Entity\AllowedIp;
 use App\Entity\User;
 use Doctrine\DBAL\Connection;
@@ -11,8 +12,13 @@ use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\BrowserKit\Cookie;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+use Symfony\Component\Security\Core\Exception\TooManyLoginAttemptsAuthenticationException;
+use Symfony\Component\Security\Http\SecurityRequestAttributes;
 
 final class LoginControllerTest extends WebTestCase
 {
@@ -24,6 +30,7 @@ final class LoginControllerTest extends WebTestCase
         $this->client = self::createClient(server: ['REMOTE_ADDR' => '192.0.2.29']);
         $this->client->disableReboot();
         $container = self::getContainer();
+        $container->get('cache.rate_limiter')->clear();
         $em = $container->get(EntityManagerInterface::class);
         $this->connection = $em->getConnection();
         $this->connection->beginTransaction();
@@ -31,7 +38,8 @@ final class LoginControllerTest extends WebTestCase
         $em->persist(new AllowedIp('192.0.2.29'));
 
         $hasher = $container->get(UserPasswordHasherInterface::class);
-        $user = (new User())->setUsername('login-test');
+        $em->createQuery('DELETE FROM '.User::class.' u WHERE u.username = :username')->setParameter('username', 'alice')->execute();
+        $user = (new User())->setUsername('alice');
         $user->setPassword($hasher->hashPassword($user, 'password'));
         $em->persist($user);
         $em->flush();
@@ -52,10 +60,12 @@ final class LoginControllerTest extends WebTestCase
         self::assertResponseRedirects('/login');
         $this->client->followRedirect();
         self::assertSelectorExists('input[name="_csrf_token"][data-controller="csrf-protection"][value="csrf-token"]');
-        $this->client->submitForm('Sign in', ['_username' => 'login-test', '_password' => 'password']);
+        self::assertSelectorExists('input[type="checkbox"][name="_remember_me"]:not([checked])');
+        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password']);
         self::assertResponseRedirects('/');
+        $this->assertNull($this->client->getCookieJar()->get('REMEMBERME'));
         $this->client->followRedirect();
-        self::assertSelectorTextContains('h1', 'login-test');
+        self::assertSelectorTextContains('h1', 'alice');
         self::assertSelectorExists('form[action="/logout"][method="post"] input[name="_csrf_token"][data-controller="csrf-protection"][value="csrf-token"]');
         $sessionId = $this->client->getRequest()->getSession()->getId();
 
@@ -69,10 +79,66 @@ final class LoginControllerTest extends WebTestCase
         self::assertResponseRedirects('/login');
     }
 
+    public function testRememberMeRequiresANewLoginAfterPasswordChange(): void
+    {
+        $this->client->request('GET', 'https://localhost/login');
+        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password', '_remember_me' => true]);
+        self::assertResponseRedirects('/');
+        $jar = $this->client->getCookieJar();
+        $cookie = $jar->get('REMEMBERME');
+        $this->assertInstanceOf(Cookie::class, $cookie);
+        $this->assertTrue($cookie->isSecure());
+        $this->assertTrue($cookie->isHttpOnly());
+        $this->assertSame('lax', $cookie->getSameSite());
+        $this->assertGreaterThan(time(), (int) $cookie->getExpiresTime());
+
+        $jar->clear();
+        $jar->set($cookie);
+        $this->client->request('GET', 'https://localhost/', server: ['REMOTE_ADDR' => '192.0.2.30']);
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->client->request('GET', 'https://localhost/');
+        self::assertSelectorTextContains('h1', 'alice');
+
+        $change = new CommandTester(self::getContainer()->get(ChangeUserPasswordCommand::class));
+        $result = $change->run(['username' => 'alice'], ['new password', 'new password']);
+        $this->assertSame(Command::SUCCESS, $result->statusCode);
+
+        $jar->clear();
+        $jar->set($cookie);
+        $this->client->request('GET', 'https://localhost/');
+        self::assertResponseRedirects('/login');
+        $this->client->followRedirect();
+        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'new password', '_remember_me' => true]);
+        self::assertResponseRedirects('/');
+        $replacement = $jar->get('REMEMBERME');
+        $this->assertInstanceOf(Cookie::class, $replacement);
+        $jar->clear();
+        $jar->set($replacement);
+        $this->client->request('GET', 'https://localhost/');
+        self::assertSelectorTextContains('h1', 'alice');
+        $this->client->submitForm('Sign out');
+        $this->assertNull($jar->get('REMEMBERME'));
+    }
+
+    public function testRepeatedFailuresThrottleEvenCorrectCredentials(): void
+    {
+        $this->client->request('GET', '/login');
+        for ($attempt = 0; $attempt < 5; ++$attempt) {
+            $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'wrong']);
+            self::assertResponseRedirects('/login');
+            $this->client->followRedirect();
+        }
+
+        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password']);
+        self::assertResponseRedirects('/login');
+        $error = $this->client->getRequest()->getSession()->get(SecurityRequestAttributes::AUTHENTICATION_ERROR);
+        $this->assertInstanceOf(TooManyLoginAttemptsAuthenticationException::class, $error);
+    }
+
     public function testMissingLogoutTokenLeavesSessionAuthenticated(): void
     {
         $this->client->request('GET', '/login');
-        $this->client->submitForm('Sign in', ['_username' => 'login-test', '_password' => 'password']);
+        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password']);
         $this->client->request('POST', '/logout');
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
         $this->client->request('GET', '/');
@@ -102,7 +168,7 @@ final class LoginControllerTest extends WebTestCase
     public static function invalidLogins(): iterable
     {
         yield 'unknown username' => ['unknown', 'password', 'csrf-token'];
-        yield 'wrong password' => ['login-test', 'wrong', 'csrf-token'];
-        yield 'invalid token' => ['login-test', 'password', 'invalid'];
+        yield 'wrong password' => ['alice', 'wrong', 'csrf-token'];
+        yield 'invalid token' => ['alice', 'password', 'invalid'];
     }
 }

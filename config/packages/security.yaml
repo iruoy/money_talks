@@ -24,6 +24,10 @@ security:
                 login_path: app_login
                 check_path: app_login
                 enable_csrf: true
+            login_throttling: ~
+            remember_me:
+                lifetime: 2592000 # 30 days
+                signature_properties: [id, password]
             logout:
                 path: app_logout
                 target: app_login
