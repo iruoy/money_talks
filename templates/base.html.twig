@@ -21,7 +21,14 @@
                     {{ ux_icon('exchange', {class: 'size-5', fill: 'none'}) }}
                     Money Talks
                 </span>
-                {% block header_actions %}{% endblock %}
+                {% block header_actions %}
+                    {% if app.user %}
+                        <form method="post" action="{{ path('app_logout') }}">
+                            <input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('logout') }}">
+                            <twig:Button type="submit" variant="ghost">{{ 'Sign out'|trans }}</twig:Button>
+                        </form>
+                    {% endif %}
+                {% endblock %}
             </div>
         </header>
         <main id="main-content" tabindex="-1" class="mx-auto min-w-0 max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8">

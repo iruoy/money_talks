@@ -1,0 +1,5 @@
+{% extends 'base.html.twig' %}
+
+{% block body %}
+    <h1 class="text-xl font-semibold">{{ 'Signed in as %username%'|trans({'%username%': app.user.userIdentifier}) }}</h1>
+{% endblock %}

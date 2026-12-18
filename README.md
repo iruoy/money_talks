@@ -13,17 +13,20 @@ ways to run PostgreSQL 18.
 - For **Docker Compose**, run `docker compose up -d --wait` to start PostgreSQL
   and Mailpit. Symfony CLI detects their connection settings automatically.
 
-Run the migrations, allow local connections, build the CSS and start the application.
+Run the migrations, allow local connections, create the first user, build the
+CSS and start the application.
 
 ```sh
 symfony console doctrine:migrations:migrate --no-interaction --allow-no-migration
 symfony console app:allowed-ip:add 127.0.0.1
 symfony console app:allowed-ip:add ::1
+symfony console app:user:create alice
 symfony console tailwind:build
 symfony serve
 ```
 
-Open the URL printed by Symfony CLI. Press Ctrl+C to stop the server.
+Open the URL printed by Symfony CLI and sign in with the username and password
+you chose. Press Ctrl+C to stop the server.
 If you used Docker, run `docker compose down` to stop the services and keep the data.
 
 ## Manage application access
@@ -44,6 +47,45 @@ Behind a reverse proxy, set `SYMFONY_TRUSTED_PROXIES` to the addresses of
 your proxies (comma-separated) and `SYMFONY_TRUSTED_HEADERS` to the headers
 they set, for example `x-forwarded-for`. Make sure the proxy replaces untrusted
 forwarding headers. Allow the client addresses, not the proxy address.
+
+## Manage user accounts
+
+Run the commands against the same environment as the application:
+
+```sh
+symfony console app:user:create alice
+symfony console app:user:list
+symfony console app:user:change-password alice
+symfony console app:user:delete alice
+```
+
+Create and change-password ask for the new password twice in a terminal.
+The prompts hide what you type. If the terminal cannot hide the input, the
+command stops. Pass only the username on the command line.
+The list command prints usernames only. Delete defaults to no and only deletes
+the account when you answer `yes` or `y`.
+
+## Sign-in security
+
+Select **Remember me** on a trusted device to stay signed in after the session
+ends. The signed cookie lasts 30 days. Signing out clears the cookie on that
+device. Changing a user's password invalidates that user's existing cookies.
+The IP allowlist still applies.
+
+Set `APP_SECRET` to a private random value in production. Generate one with
+`symfony php -r 'echo bin2hex(random_bytes(32)), PHP_EOL;'` and store it in
+the deployment environment or Symfony's secrets vault. Do not reuse the
+development or test values. Use the same secret on all instances. Changing
+the secret invalidates all remember-me cookies.
+
+Serve production over HTTPS. Symfony sets `Secure` on HTTPS requests and
+uses `HttpOnly` and `SameSite=Lax` for remember-me cookies. If a trusted proxy
+terminates TLS, configure it to replace `x-forwarded-proto` and include that
+header in `SYMFONY_TRUSTED_HEADERS`.
+
+Symfony limits failed sign-ins to five per minute for a username and client
+IP, and 25 per minute across usernames for that IP. IPv6 addresses share
+limits within a /64 network.
 
 ## Build CSS
 
