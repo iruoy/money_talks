@@ -1,0 +1,44 @@
+{%- props
+    ## string The visible title of the table and the name of its scroll region.
+    caption,
+    ## 'xs'|'sm'|'md'|'lg'|'xl' The size of the table.
+    size = 'md',
+    ## boolean Whether the rows of the table have zebra stripes.
+    zebra = false,
+    ## boolean Whether the rows inside `<thead>` and `<tfoot>` stick to the top and the bottom when the table scrolls.
+    pinRows = false,
+    ## boolean Whether the `<th>` columns stick to the sides when the table scrolls.
+    pinCols = false
+-%}
+{%- set style = html_cva(
+    base: 'table',
+    variants: {
+        size: {
+            xs: 'table-xs',
+            sm: 'table-sm',
+            md: '',
+            lg: 'table-lg',
+            xl: 'table-xl',
+        },
+        zebra: {
+            true: 'table-zebra',
+        },
+        pinRows: {
+            true: 'table-pin-rows',
+        },
+        pinCols: {
+            true: 'table-pin-cols',
+        },
+    },
+) -%}
+<div class="w-full overflow-x-auto" role="region" aria-label="{{ caption }}" tabindex="0">
+    <table
+        {{ attributes.defaults({
+            class: style.apply({size: size, zebra: zebra, pinRows: pinRows, pinCols: pinCols}),
+        }) }}
+    >
+        <caption class="p-3 text-left font-semibold">{{ caption }}</caption>
+        {##- The content of the table: `<thead>`, `<tbody>` and `<tfoot>` elements with their rows and cells. -#}
+        {%- block content %}{% endblock -%}
+    </table>
+</div>

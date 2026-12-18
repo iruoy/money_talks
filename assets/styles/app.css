@@ -5,4 +5,6 @@
 @source "..";
 @source not "./daisyui{,*}.mjs";
 
-@plugin "./daisyui.mjs";
+@plugin "./daisyui.mjs" {
+    themes: light --default, dark --prefersdark;
+}

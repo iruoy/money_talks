@@ -51,6 +51,38 @@ If you compile assets locally, remove the generated `public/assets/` and
 `var/assets/` directories before returning to development. Otherwise the server
 can keep serving the compiled production assets.
 
+## Shared UI
+
+Extend `base.html.twig` and fill the `title` and `body` blocks. Use the optional
+`header_actions` block for page-specific header controls. The layout loads the
+`app` AssetMapper entry point and uses the light theme unless the browser
+prefers dark. Use daisyUI color roles such as `bg-base-100` and `text-base-content`
+so content adapts to both themes.
+
+The [Symfony UX Toolkit daisyUI v5 components](https://ux.symfony.com/toolkit/kits/daisyui-5)
+are copied into `templates/components/` and adapted here. Use `Card` with
+`Card:Body`, `Card:Title` and optional `Card:Actions`. Use `Table` with a
+`caption` prop and `scope` on header cells. The table scrolls horizontally when
+its content is wider than the page. Use `Alert` with `color="success"` or
+`color="info"` for status messages and `color="warning"` or `color="error"` for
+messages that need immediate attention. Include text that explains the outcome
+instead of relying on color alone.
+
+Give each control a unique `id` and use the same value in the label's `for`
+attribute. Add `aria-describedby` to link hint or validation text and
+`aria-invalid="true"` on invalid controls. Buttons default to `type="button"`;
+set `type="submit"` for form submission.
+
+```twig
+<twig:Label for="email">Email address</twig:Label>
+<twig:Input class="w-full" id="email" name="email" type="email" autocomplete="email" required/>
+<twig:Button color="primary" type="submit">Continue</twig:Button>
+```
+
+Keep SVG icons in `assets/icons/` and render them with `ux_icon()`. Remote
+lookup at render time is disabled. Pair decorative icons with visible text
+or give icon-only controls an accessible name.
+
 ## Optional local domain
 
 To use [money-talks.wip](https://money-talks.wip), run `symfony proxy:start`
