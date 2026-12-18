@@ -20,14 +20,16 @@ security:
             lazy: true
             provider: app_user_provider
             user_checker_on_refresh: true
-
-            # Activate different ways to authenticate:
-            # https://symfony.com/doc/current/security.html#the-firewall
-
-            # https://symfony.com/doc/current/security/impersonating_user.html
-            # switch_user: true
+            form_login:
+                login_path: app_login
+                check_path: app_login
+                enable_csrf: true
+            logout:
+                path: app_logout
+                target: app_login
+                enable_csrf: true
 
     # Note: Only the *first* matching rule is applied
     access_control:
-        # - { path: ^/admin, roles: ROLE_ADMIN }
-        # - { path: ^/profile, roles: ROLE_USER }
+        - { route: app_login, roles: PUBLIC_ACCESS }
+        - { path: ^/, roles: ROLE_USER }
