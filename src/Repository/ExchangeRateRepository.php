@@ -1,0 +1,102 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Repository;
+
+use App\Entity\ExchangeRate;
+use App\ReadModel\ExchangeRateQuote;
+use Doctrine\DBAL\Connection;
+
+final readonly class ExchangeRateRepository
+{
+    public function __construct(private Connection $connection)
+    {
+    }
+
+    public function insert(ExchangeRate $rate): void
+    {
+        $this->connection->insert('exchange_rate', [
+            'currency_pair_id' => $rate->pair->getId() ?? throw new \LogicException('Persist the currency pair before inserting exchange rates.'),
+            'first_to_second' => $rate->firstToSecond,
+            'second_to_first' => $rate->secondToFirst,
+            'published_at' => $rate->publishedAt->format('Y-m-d H:i:s.uP'),
+            'retrieved_at' => $rate->retrievedAt->format('Y-m-d H:i:s.uP'),
+        ]);
+    }
+
+    /**
+     * Returns the newest published quote for each available target, ordered by target code.
+     *
+     * @return list<ExchangeRateQuote>
+     */
+    public function findLatestForSource(string $sourceCode): array
+    {
+        return $this->fetchQuotes(<<<'SQL'
+            SELECT CASE WHEN p.first_currency_code = :source THEN p.second_currency_code ELSE p.first_currency_code END AS target_code,
+                   CAST(CASE WHEN p.first_currency_code = :source THEN r.first_to_second ELSE r.second_to_first END AS text) AS rate,
+                   r.published_at AT TIME ZONE 'UTC' AS published_at,
+                   r.retrieved_at AT TIME ZONE 'UTC' AS retrieved_at
+            FROM currency_pair p
+            JOIN LATERAL (
+                SELECT first_to_second, second_to_first, published_at, retrieved_at
+                FROM exchange_rate
+                WHERE currency_pair_id = p.id
+                ORDER BY published_at DESC
+                LIMIT 1
+            ) r ON true
+            WHERE p.first_currency_code = :source OR p.second_currency_code = :source
+            ORDER BY target_code
+            SQL, $sourceCode);
+    }
+
+    /**
+     * Returns quotes in ascending publication order, including both endpoints of the range.
+     *
+     * @return list<ExchangeRateQuote>
+     */
+    public function findHistory(string $sourceCode, string $targetCode, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    {
+        [$firstCode, $secondCode] = strcmp($sourceCode, $targetCode) < 0
+            ? [$sourceCode, $targetCode]
+            : [$targetCode, $sourceCode];
+
+        return $this->fetchQuotes(<<<'SQL'
+            SELECT CAST(:target AS text) AS target_code,
+                   CAST(CASE WHEN p.first_currency_code = :source THEN r.first_to_second ELSE r.second_to_first END AS text) AS rate,
+                   r.published_at AT TIME ZONE 'UTC' AS published_at,
+                   r.retrieved_at AT TIME ZONE 'UTC' AS retrieved_at
+            FROM currency_pair p
+            JOIN exchange_rate r ON r.currency_pair_id = p.id
+            WHERE p.first_currency_code = :first AND p.second_currency_code = :second
+              AND r.published_at BETWEEN :from AND :to
+            ORDER BY r.published_at ASC
+            SQL, $sourceCode, [
+            'target' => $targetCode,
+            'first' => $firstCode,
+            'second' => $secondCode,
+            'from' => $from->format('Y-m-d H:i:s.uP'),
+            'to' => $to->format('Y-m-d H:i:s.uP'),
+        ]);
+    }
+
+    /**
+     * @param array<string, string> $parameters
+     *
+     * @return list<ExchangeRateQuote>
+     */
+    private function fetchQuotes(string $sql, string $sourceCode, array $parameters = []): array
+    {
+        /** @var list<array{target_code: string, rate: string, published_at: string, retrieved_at: string}> $rows */
+        $rows = $this->connection->fetchAllAssociative($sql, ['source' => $sourceCode, ...$parameters]);
+        $utc = new \DateTimeZone('UTC');
+
+        return array_map(static fn (array $row): ExchangeRateQuote => new ExchangeRateQuote(
+            $sourceCode,
+            $row['target_code'],
+            $row['rate'],
+            new \DateTimeImmutable($row['published_at'], $utc),
+            new \DateTimeImmutable($row['retrieved_at'], $utc),
+        ), $rows);
+    }
+}
