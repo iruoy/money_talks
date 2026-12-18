@@ -111,7 +111,7 @@ another run holds the lock and this run did not start.
 
 ### Automatic synchronization worker
 
-After the synchronization message handler is deployed, run a long-lived worker:
+Run a long-lived worker:
 
 ```sh
 symfony console messenger:consume scheduler_exchange_rates
@@ -120,9 +120,9 @@ symfony console messenger:consume scheduler_exchange_rates
 The schedule dispatches `App\Message\SynchronizeExchangeRates` every 12 hours
 starting from when the worker starts. Restarting the worker resets the interval;
 missed runs are not replayed. Keep one scheduler worker running and use a process
-manager to restart it if it exits. The schedule does not yet include a message
-handler, so do not start this worker until the handler is available. Inspect the
-schedule with `symfony console debug:scheduler` and handler registration with
+manager to restart it if it exits. The worker shares the command's nonblocking lock.
+A lock conflict, a synchronization error, or a nonzero failed count is logged
+and reported to Messenger as a failed message. Inspect the schedule with `symfony console debug:scheduler` and handler registration with
 `symfony console debug:messenger`.
 
 ## Build CSS

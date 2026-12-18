@@ -4,12 +4,11 @@ declare(strict_types=1);
 
 namespace App\Command;
 
-use App\ExchangeRate\ExchangeRateSynchronizer;
+use App\ExchangeRate\LockedExchangeRateSynchronizer;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\Lock\LockFactory;
 
 #[AsCommand(name: self::NAME, description: 'Synchronize exchange rates from FloatRates')]
 final class UpdateExchangeRatesCommand extends Command
@@ -18,8 +17,7 @@ final class UpdateExchangeRatesCommand extends Command
     private const int TEMPORARY_FAILURE = 75;
 
     public function __construct(
-        private readonly ExchangeRateSynchronizer $synchronizer,
-        private readonly LockFactory $lockFactory,
+        private readonly LockedExchangeRateSynchronizer $synchronizer,
         private readonly LoggerInterface $logger,
     ) {
         parent::__construct();
@@ -28,17 +26,11 @@ final class UpdateExchangeRatesCommand extends Command
     public function __invoke(SymfonyStyle $io): int
     {
         try {
-            $lock = $this->lockFactory->createLock(self::NAME, ttl: null);
-            if (!$lock->acquire()) {
+            $result = $this->synchronizer->synchronize();
+            if (!$result instanceof \App\ExchangeRate\SyncResult) {
                 $io->warning('Exchange rate synchronization is already running. Try again later.');
 
                 return self::TEMPORARY_FAILURE;
-            }
-
-            try {
-                $result = $this->synchronizer->synchronize();
-            } finally {
-                $lock->release();
             }
         } catch (\Throwable $exception) {
             $this->logger->error('Exchange rate synchronization aborted.', ['exception' => $exception]);
