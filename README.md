@@ -56,6 +56,16 @@ and set your browser’s automatic proxy configuration URL to
 `http://127.0.0.1:7080/proxy.pac`. If needed, run `symfony server:ca:install`
 to trust Symfony’s local certificate authority.
 
+## Run tests
+
+Before running database tests, create and migrate the test database:
+
+```sh
+symfony console doctrine:database:create --env=test --if-not-exists
+symfony console doctrine:migrations:migrate --env=test --no-interaction
+make test
+```
+
 ## Make commands
 
 Before running the tests, create and migrate the test database:
