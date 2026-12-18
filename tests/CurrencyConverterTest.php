@@ -15,12 +15,14 @@ use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\UX\LiveComponent\Test\InteractsWithLiveComponents;
 use Symfony\UX\LiveComponent\Test\TestLiveComponent;
 
 final class CurrencyConverterTest extends WebTestCase
 {
+    use ClockSensitiveTrait;
     use InteractsWithLiveComponents;
 
     private KernelBrowser $client;
@@ -62,6 +64,11 @@ final class CurrencyConverterTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('input[data-model="debounce(300)|amount"][value="1"][inputmode="decimal"]');
         self::assertSelectorExists('select[data-model="on(change)|sourceCurrency"] option[value="EUR"][selected]');
+        self::assertSelectorExists('label[for="converter-amount"]');
+        self::assertSelectorExists('label[for="converter-source"]');
+        self::assertSelectorExists('.grid.sm\:grid-cols-2');
+        self::assertSelectorExists('[role="status"] [data-loading="removeAttribute(hidden)"][hidden]');
+        self::assertSelectorExists('[data-controller~="converter-request"][data-action~="live:connect->converter-request#attach"]');
         self::assertSelectorNotExists('option[value="QQQ"]');
 
         $root = $page->filter('[data-live-name-value="CurrencyConverter"]');
@@ -145,7 +152,8 @@ final class CurrencyConverterTest extends WebTestCase
         $render = $live->call('selectPair', ['sourceCode' => 'EUR', 'targetCode' => 'USD'])->render();
         self::assertResponseIsSuccessful();
         $this->assertSame(['sourceCode' => 'EUR', 'targetCode' => 'USD'], $live->getEmittedEvent($render, 'currencyPairSelected')['data'] ?? null);
-        self::assertSelectorExists('button[data-live-target-code-param="USD"][aria-current="true"]');
+        self::assertSelectorTextContains('button.btn-primary[data-live-target-code-param="USD"][aria-current="true"]', 'Selected for history');
+        self::assertSelectorExists('button[data-live-target-code-param="USD"][aria-label="Selected for history: EUR to USD"]');
 
         $live->set('amount', '3');
         self::assertSelectorExists('button[data-live-target-code-param="USD"][aria-current="true"]');
@@ -190,6 +198,9 @@ final class CurrencyConverterTest extends WebTestCase
             self::assertResponseIsSuccessful();
             $this->assertSame([], $component->getResults());
             $this->assertArrayHasKey('amount', $component->getValidationErrors());
+            self::assertSelectorExists('#converter-amount[aria-invalid="true"][aria-describedby="converter-amount-error"]');
+            self::assertSelectorTextContains('#converter-amount-error[aria-live="polite"]', 'The amount must');
+            self::assertSelectorNotExists('#converter-no-rates');
         }
 
         $live->set('amount', '2');
@@ -198,11 +209,16 @@ final class CurrencyConverterTest extends WebTestCase
             self::assertResponseIsSuccessful();
             $this->assertSame([], $component->getResults());
             $this->assertArrayHasKey('sourceCurrency', $component->getValidationErrors());
+            self::assertSelectorExists('#converter-source[aria-invalid="true"][aria-describedby="converter-source-error"]');
+            self::assertSelectorTextContains('#converter-source-error[aria-live="polite"]', 'Select a supported source currency.');
         }
 
         $component = $this->component($live->set('sourceCurrency', 'EUR'));
         $this->assertSame([], $component->getValidationErrors());
         $this->assertSame('USD 4.00', (string) $component->getResults()['USD']->amount);
+        self::assertSelectorNotExists('[aria-invalid="true"]');
+        self::assertSelectorTextSame('#converter-amount-error', '');
+        self::assertSelectorTextSame('#converter-source-error', '');
     }
 
     public function testMissingEurFallsBackToAnAvailableCurrencyAndMissingRatesGiveNoResults(): void
@@ -215,6 +231,8 @@ final class CurrencyConverterTest extends WebTestCase
         $this->assertSame('USD', $component->sourceCurrency);
         $this->assertSame([], $component->getResults());
         $this->assertSame([], $component->getValidationErrors());
+        self::assertSelectorTextContains('#converter-no-rates', 'No exchange rates are available for USD.');
+        self::assertSelectorNotExists('table');
     }
 
     public function testAnEmptyCatalogueDoesNotRequireAConversion(): void
@@ -225,6 +243,52 @@ final class CurrencyConverterTest extends WebTestCase
         $this->assertSame([], $component->getSourceCurrencies());
         $this->assertSame([], $component->getResults());
         $this->assertSame([], $component->getValidationErrors());
+        self::assertSelectorTextContains('#converter-no-currencies', 'No currencies are available yet.');
+        self::assertSelectorExists('#converter-source[disabled]');
+    }
+
+    public function testMissingAndStaleRatesAreIdentifiedWithoutHidingOtherResults(): void
+    {
+        self::mockTime('2026-12-19T13:00:00Z');
+        $this->addRates();
+        $live = $this->liveConverter();
+        $crawler = $live->render()->crawler();
+        $this->assertSame('Some exchange rates are unavailable.', $crawler->filter('#converter-missing-rates summary')->text());
+        $this->assertSame('AUD', $crawler->filter('#converter-missing-rates p')->text());
+        $this->assertCount(1, $crawler->filter('tbody tr:contains("Stale")'));
+        $this->assertStringContainsString('JPY', $crawler->filter('tbody tr:contains("Stale")')->text());
+        $this->assertCount(1, $crawler->filter('tbody tr:contains("JPY") button:not([disabled])'));
+        $this->assertCount(1, $crawler->filter('tbody tr:contains("USD") button:not([disabled])'));
+
+        $live->set('sourceCurrency', 'AUD');
+        self::assertSelectorTextContains('#converter-no-rates', 'No exchange rates are available for AUD.');
+        self::assertSelectorNotExists('#converter-missing-rates');
+        self::assertSelectorNotExists('table');
+    }
+
+    public function testRateReadFailureShowsARetryInsteadOfMisreportingMissingRates(): void
+    {
+        $this->addRates();
+        $live = $this->liveConverter();
+        $live->render();
+        $this->connection->beginTransaction();
+        try {
+            $this->connection->executeStatement('ALTER TABLE exchange_rate RENAME TO unavailable_exchange_rate');
+            $live->set('amount', '3');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('#converter-data-error', 'Exchange rate data could not be loaded.');
+            self::assertSelectorExists('button[type="button"][data-action="live#$render"]:not([disabled])');
+            self::assertSelectorNotExists('#converter-no-rates');
+            self::assertSelectorNotExists('table');
+            self::assertSelectorExists('#converter-amount[value="3"]:not([aria-invalid])');
+        } finally {
+            $this->connection->rollBack();
+        }
+
+        $live->set('amount', '4');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('#converter-data-error');
+        self::assertSelectorTextContains('tbody tr:contains("USD")', '8.00');
     }
 
     private function addRates(): void

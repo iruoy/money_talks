@@ -9,7 +9,10 @@ use App\Entity\Currency;
 use App\ReadModel\ConversionResult;
 use Brick\Money\Currency as MonetaryCurrency;
 use Brick\Money\Exception\UnknownCurrencyException;
+use Doctrine\DBAL\Exception as DatabaseException;
 use Doctrine\ORM\EntityManagerInterface;
+use Psr\Clock\ClockInterface;
+use Psr\Log\LoggerInterface;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\Attribute\LiveArg;
@@ -40,42 +43,48 @@ final class CurrencyConverter
     private array $results = [];
     /** @var array<string, string> */
     private array $validationErrors = [];
+    private bool $rateDataFailed = false;
 
     public function __construct(
         private readonly EntityManagerInterface $entityManager,
         private readonly AmountConverter $converter,
+        private readonly ClockInterface $clock,
+        private readonly LoggerInterface $logger,
     ) {
     }
 
     #[PostMount]
     public function initialize(): void
     {
-        $currencies = $this->getSourceCurrencies();
-        if ('' === $this->sourceCurrency) {
-            $this->sourceCurrency = isset($currencies['EUR']) ? 'EUR' : (array_key_first($currencies) ?? '');
-        }
-
-        $this->convert();
+        $this->convert(useDefaultSource: true);
     }
 
     #[PostHydrate]
-    public function convert(): void
+    public function convert(bool $useDefaultSource = false): void
     {
         $this->results = $this->validationErrors = [];
-        $currencies = $this->getSourceCurrencies();
-
-        if (!isset($currencies[$this->sourceCurrency])) {
-            if ([] !== $currencies || '' !== $this->sourceCurrency) {
-                $this->validationErrors['sourceCurrency'] = 'Select a supported source currency.';
-            }
-
-            return;
-        }
+        $this->rateDataFailed = false;
 
         try {
+            $currencies = $this->getSourceCurrencies();
+            if ($useDefaultSource && '' === $this->sourceCurrency) {
+                $this->sourceCurrency = isset($currencies['EUR']) ? 'EUR' : (array_key_first($currencies) ?? '');
+            }
+
+            if (!isset($currencies[$this->sourceCurrency])) {
+                if ([] !== $currencies || '' !== $this->sourceCurrency) {
+                    $this->validationErrors['sourceCurrency'] = 'Select a supported source currency.';
+                }
+
+                return;
+            }
+
             $this->results = $this->converter->convert($this->amount, $this->sourceCurrency);
         } catch (\InvalidArgumentException $exception) {
             $this->validationErrors['amount'] = $exception->getMessage();
+        } catch (DatabaseException $exception) {
+            $this->rateDataFailed = true;
+            $this->logger->error('Could not load currency converter data.', ['exception' => $exception]);
         }
     }
 
@@ -128,6 +137,26 @@ final class CurrencyConverter
     public function getValidationErrors(): array
     {
         return $this->validationErrors;
+    }
+
+    public function hasRateDataFailed(): bool
+    {
+        return $this->rateDataFailed;
+    }
+
+    /** @return list<string> */
+    public function getMissingTargetCodes(): array
+    {
+        return array_keys(array_diff_key($this->getSourceCurrencies(), $this->results, [$this->sourceCurrency => true]));
+    }
+
+    /** @return list<string> */
+    public function getStaleTargetCodes(): array
+    {
+        // The feed publishes daily. Allow one extra day before marking a rate stale.
+        $cutoff = $this->clock->now()->sub(new \DateInterval('PT48H'));
+
+        return array_keys(array_filter($this->results, static fn (ConversionResult $result): bool => $result->quote->publishedAt < $cutoff));
     }
 
     public function hydrateText(mixed $value): string
