@@ -18,4 +18,47 @@
             </select>
         </div>
     </div>
+
+    {% set results = this.results %}
+    {% if results is not empty %}
+        <div class="mt-6">
+            <twig:Table :caption="'Conversion results'|trans" :zebra="true" size="sm">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'Target currency'|trans }}</th>
+                        <th scope="col" class="text-right">{{ 'Converted amount'|trans }}</th>
+                        <th scope="col">{{ 'Exchange rate'|trans }}</th>
+                        <th scope="col">{{ 'Published at'|trans }}</th>
+                        <th scope="col">{{ 'Rate history'|trans }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for code, result in results %}
+                        {% set quote = result.quote %}
+                        <tr>
+                            <th scope="row">{{ code }} ({{ currencies[code] }})</th>
+                            <td class="text-right tabular-nums">{{ result.amount.amount }}</td>
+                            <td class="whitespace-nowrap tabular-nums">
+                                {{ '1 %source% = %rate% %target%'|trans({'%source%': quote.sourceCode, '%rate%': quote.rate, '%target%': code}) }}
+                            </td>
+                            <td class="whitespace-nowrap">
+                                <time datetime="{{ quote.publishedAt|date('c', 'UTC') }}">{{ quote.publishedAt|date('Y-m-d H:i:s T', 'UTC') }}</time>
+                            </td>
+                            <td>
+                                <twig:Button
+                                    size="sm"
+                                    data-action="live#action"
+                                    data-live-action-param="selectPair"
+                                    :data-live-source-code-param="quote.sourceCode"
+                                    :data-live-target-code-param="code"
+                                    :aria-current="selectedTargetCode == code ? 'true' : false"
+                                    :aria-label="'View history for %source% to %target%'|trans({'%source%': quote.sourceCode, '%target%': code})"
+                                >{{ 'View history'|trans }}</twig:Button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </twig:Table>
+        </div>
+    {% endif %}
 </div>

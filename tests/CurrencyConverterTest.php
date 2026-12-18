@@ -100,6 +100,86 @@ final class CurrencyConverterTest extends WebTestCase
         $this->assertSame('EUR 1.75', (string) $this->component($live)->getResults()['EUR']->amount);
     }
 
+    public function testResultsShowEveryQuotedCurrencyWithItsExactAmountAndPublicationTime(): void
+    {
+        $this->addRates();
+        $live = $this->liveConverter();
+        $table = $live->render()->crawler()->filter('.overflow-x-auto[role="region"][tabindex="0"] > table.table.table-zebra');
+        $this->assertSame('Conversion results', $table->filter('caption')->text());
+        $this->assertCount(3, $table->filter('tbody tr'));
+
+        foreach ([
+            ['JPY (Japanese Yen)', '150', '1 EUR = 150.123456789012345678 JPY', '2026-12-17T12:34:56+00:00'],
+            ['KWD (Kuwaiti Dinar)', '0.125', '1 EUR = 0.125 KWD', '2026-12-18T02:00:00+00:00'],
+            ['USD (US Dollar)', '2.00', '1 EUR = 2 USD', '2026-12-18T00:00:00+00:00'],
+        ] as $index => [$currency, $amount, $rate, $publishedAt]) {
+            $row = $table->filter('tbody tr')->eq($index);
+            $this->assertSame($currency, $row->filter('th[scope="row"]')->text());
+            $this->assertSame($amount, $row->filter('td')->eq(0)->text());
+            $this->assertSame($rate, $row->filter('td')->eq(1)->text());
+            $this->assertSame($publishedAt, $row->filter('time')->attr('datetime'));
+        }
+
+        $this->assertSame('2026-12-17 12:34:56 UTC', $table->filter('time')->first()->text());
+
+        $live->set('amount', '9007199254740993');
+        $this->assertSame('18014398509481986.00', $live->render()->crawler()->filter('tbody tr')->last()->filter('td')->eq(0)->text());
+
+        $live->set('amount', '3.50')->set('sourceCurrency', 'USD');
+        $rows = $live->render()->crawler()->filter('tbody tr');
+        $this->assertCount(1, $rows);
+        $this->assertSame('1.75', $rows->filter('td')->eq(0)->text());
+        $this->assertSame('1 USD = 0.5 EUR', $rows->filter('td')->eq(1)->text());
+    }
+
+    public function testSelectingAResultEmitsItsDirectedPairAndMarksItAsCurrent(): void
+    {
+        $this->addRates();
+        $live = $this->liveConverter();
+
+        $this->assertCount(1, $live->render()->crawler()->filter(
+            'button[type="button"][data-action="live#action"][data-live-action-param="selectPair"]'
+            .'[data-live-source-code-param="EUR"][data-live-target-code-param="USD"]:not([tabindex]):not([disabled])',
+        ));
+
+        $render = $live->call('selectPair', ['sourceCode' => 'EUR', 'targetCode' => 'USD'])->render();
+        self::assertResponseIsSuccessful();
+        $this->assertSame(['sourceCode' => 'EUR', 'targetCode' => 'USD'], $live->getEmittedEvent($render, 'currencyPairSelected')['data'] ?? null);
+        self::assertSelectorExists('button[data-live-target-code-param="USD"][aria-current="true"]');
+
+        $live->set('amount', '3');
+        self::assertSelectorExists('button[data-live-target-code-param="USD"][aria-current="true"]');
+
+        $live->set('sourceCurrency', 'USD');
+        self::assertSelectorNotExists('button[aria-current="true"]');
+        $render = $live->call('selectPair', ['sourceCode' => 'USD', 'targetCode' => 'EUR'])->render();
+        $this->assertSame(['sourceCode' => 'USD', 'targetCode' => 'EUR'], $live->getEmittedEvent($render, 'currencyPairSelected')['data'] ?? null);
+    }
+
+    public function testPairSelectionRejectsUnquotedOrInvalidPairs(): void
+    {
+        $this->addRates();
+        $live = $this->liveConverter();
+
+        foreach ([
+            ['sourceCode' => 'USD', 'targetCode' => 'JPY'],
+            ['sourceCode' => 'EUR', 'targetCode' => 'AUD'],
+            ['sourceCode' => 'EUR', 'targetCode' => 'EUR'],
+            ['sourceCode' => 'EUR', 'targetCode' => 'usd'],
+            ['sourceCode' => 'EUR', 'targetCode' => ['USD']],
+            ['sourceCode' => 'EUR'],
+        ] as $arguments) {
+            $render = $live->call('selectPair', $arguments)->render();
+            self::assertResponseIsSuccessful();
+            $this->assertSame([], $live->getEmittedEvents($render));
+            self::assertSelectorNotExists('button[aria-current="true"]');
+        }
+
+        $render = $live->set('amount', '0')->call('selectPair', ['sourceCode' => 'EUR', 'targetCode' => 'USD'])->render();
+        self::assertResponseIsSuccessful();
+        $this->assertSame([], $live->getEmittedEvents($render));
+    }
+
     public function testWritableInputIsValidatedAndValidInputRestoresResults(): void
     {
         $this->addRates();
@@ -150,20 +230,31 @@ final class CurrencyConverterTest extends WebTestCase
     private function addRates(): void
     {
         $eur = new Currency('EUR', 'Euro');
+        $jpy = new Currency('JPY', 'Japanese Yen');
+        $kwd = new Currency('KWD', 'Kuwaiti Dinar');
         $usd = new Currency('USD', 'US Dollar');
-        $pair = new CurrencyPair($eur, $usd);
-        foreach ([new Currency('AUD', 'Australian Dollar'), $eur, $usd, new Currency('QQQ', 'Unsupported'), $pair] as $entity) {
+        $usdPair = new CurrencyPair($eur, $usd);
+        $jpyPair = new CurrencyPair($eur, $jpy);
+        $kwdPair = new CurrencyPair($eur, $kwd);
+        foreach ([new Currency('AUD', 'Australian Dollar'), $eur, $jpy, $kwd, $usd, new Currency('QQQ', 'Unsupported'), $usdPair, $jpyPair, $kwdPair] as $entity) {
             $this->manager->persist($entity);
         }
 
         $this->manager->flush();
-        self::getContainer()->get(ExchangeRateRepository::class)->insert(new ExchangeRate(
-            $pair,
-            '2',
-            '0.5',
-            new \DateTimeImmutable('2026-12-18T00:00:00Z'),
-            new \DateTimeImmutable('2026-12-18T01:00:00Z'),
-        ));
+        $rates = self::getContainer()->get(ExchangeRateRepository::class);
+        foreach ([
+            [$usdPair, '2', '0.5', '2026-12-18T00:00:00Z'],
+            [$jpyPair, '150.123456789012345678', '0.00666', '2026-12-17T12:34:56Z'],
+            [$kwdPair, '0.125', '8', '2026-12-18T02:00:00Z'],
+        ] as [$pair, $direct, $inverse, $publishedAt]) {
+            $rates->insert(new ExchangeRate(
+                $pair,
+                $direct,
+                $inverse,
+                new \DateTimeImmutable($publishedAt),
+                new \DateTimeImmutable('2026-12-18T03:00:00Z'),
+            ));
+        }
     }
 
     private function liveConverter(): TestLiveComponent
