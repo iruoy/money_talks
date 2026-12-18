@@ -1,0 +1,43 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}UI fixture{% endblock %}
+
+{% block body %}
+    <twig:Card id="controls" variant="border">
+        <twig:Card:Body>
+            <twig:Card:Title as="h1">{{ heading }}</twig:Card:Title>
+            <form class="grid gap-4">
+                <div>
+                    <twig:Label for="email">Email address</twig:Label>
+                    <twig:Input class="w-full" id="email" name="email" type="email" autocomplete="email" required aria-describedby="email-help"/>
+                    <p id="email-help">Use your sign-in address.</p>
+                </div>
+                <div>
+                    <twig:Label for="currency">Currency</twig:Label>
+                    <twig:Select class="w-full" id="currency" name="currency" color="error" aria-invalid="true" aria-describedby="currency-error">
+                        <option value="EUR">EUR</option>
+                        <option value="USD">USD</option>
+                    </twig:Select>
+                    <p id="currency-error">Choose a supported currency.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <twig:Checkbox id="remember" name="remember"/>
+                    <twig:Label for="remember">Remember me</twig:Label>
+                </div>
+                <twig:Card:Actions>
+                    <twig:Button id="submit" color="primary" type="submit">Continue</twig:Button>
+                    <twig:Button id="clear" variant="ghost">Clear</twig:Button>
+                    <twig:Button as="a" href="#rates">Rates</twig:Button>
+                </twig:Card:Actions>
+            </form>
+        </twig:Card:Body>
+    </twig:Card>
+
+    <twig:Alert color="success">Settings saved.</twig:Alert>
+    <twig:Alert color="error">Unable to save settings.</twig:Alert>
+
+    <twig:Table id="rates" caption="Example rates" :zebra="true">
+        <thead><tr><th scope="col">Currency</th><th scope="col">Rate</th></tr></thead>
+        <tbody><tr><th scope="row">EUR</th><td>1.00</td></tr></tbody>
+    </twig:Table>
+{% endblock %}

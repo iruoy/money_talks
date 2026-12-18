@@ -1,5 +1,10 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
 
-body {
-    background-color: skyblue;
+@source "../../templates";
+@source "../../src";
+@source "..";
+@source not "./daisyui{,*}.mjs";
+
+@plugin "./daisyui.mjs" {
+    themes: light --default, dark --prefersdark;
 }

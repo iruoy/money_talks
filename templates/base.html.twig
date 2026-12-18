@@ -1,25 +1,38 @@
 <!DOCTYPE html>
-<html>
+<html lang="{{ app.locale|replace({'_': '-'}) }}">
     <head>
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
-        <title>{% block title %}Welcome!{% endblock %}</title>
-        <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 128 128%22><text y=%221.2em%22 font-size=%2296%22>⚫️</text><text y=%221.3em%22 x=%220.2em%22 font-size=%2276%22 fill=%22%23fff%22>sf</text></svg>">
+        <title>{% block title %}Money Talks{% endblock %}</title>
         {% block stylesheets %}
         {% endblock %}
 
         {% block javascripts %}
             {% block importmap %}{{ importmap('app') }}{% endblock %}
         {% endblock %}
-
-        {% set frankenphp_hot_reload = app.request.server.get('FRANKENPHP_HOT_RELOAD') %}
-        {% if frankenphp_hot_reload %}
-        <meta name="frankenphp-hot-reload:url" content="{{ frankenphp_hot_reload }}">
-        <script src="https://cdn.jsdelivr.net/npm/idiomorph"></script>
-        <script src="https://cdn.jsdelivr.net/npm/frankenphp-hot-reload/+esm" type="module"></script>
-        {% endif %}
     </head>
-    <body>
-        {% block body %}{% endblock %}
+    <body class="min-h-dvh bg-base-200 text-base-content">
+        <a href="#main-content" class="sr-only focus:not-sr-only focus:absolute focus:z-10 focus:m-2 focus:bg-base-100 focus:p-3 focus:outline-2">
+            {{ 'Skip to main content'|trans }}
+        </a>
+        <header class="border-b border-base-300 bg-base-100">
+            <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
+                <span class="inline-flex items-center gap-2 text-lg font-semibold">
+                    {{ ux_icon('exchange', {class: 'size-5', fill: 'none'}) }}
+                    Money Talks
+                </span>
+                {% block header_actions %}
+                    {% if app.user %}
+                        <form method="post" action="{{ path('app_logout') }}">
+                            <input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('logout') }}">
+                            <twig:Button type="submit" variant="ghost">{{ 'Sign out'|trans }}</twig:Button>
+                        </form>
+                    {% endif %}
+                {% endblock %}
+            </div>
+        </header>
+        <main id="main-content" tabindex="-1" class="mx-auto min-w-0 max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+            {% block body %}{% endblock %}
+        </main>
     </body>
 </html>
