@@ -1,0 +1,21 @@
+<div {{ attributes }}>
+    {% set currencies = this.sourceCurrencies %}
+    <div class="grid gap-4 sm:grid-cols-2">
+        <div>
+            <twig:Label for="converter-amount">{{ 'Amount'|trans }}</twig:Label>
+            <input class="input w-full" id="converter-amount" type="text" inputmode="decimal"
+                data-model="debounce(300)|amount" value="{{ amount }}">
+        </div>
+        <div>
+            <twig:Label for="converter-source">{{ 'Source currency'|trans }}</twig:Label>
+            <select class="select w-full" id="converter-source" data-model="on(change)|sourceCurrency">
+                {% if sourceCurrency not in currencies|keys %}
+                    <option value="" selected disabled>{{ 'Select a currency'|trans }}</option>
+                {% endif %}
+                {% for code, name in currencies %}
+                    <option value="{{ code }}"{% if code == sourceCurrency %} selected{% endif %}>{{ code }} ({{ name }})</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+</div>
