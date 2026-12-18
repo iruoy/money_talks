@@ -13,10 +13,12 @@ ways to run PostgreSQL 18.
 - For **Docker Compose**, run `docker compose up -d --wait` to start PostgreSQL
   and Mailpit. Symfony CLI detects their connection settings automatically.
 
-Run the migrations, build the CSS and start the application.
+Run the migrations, allow local connections, build the CSS and start the application.
 
 ```sh
 symfony console doctrine:migrations:migrate --no-interaction --allow-no-migration
+symfony console app:allowed-ip:add 127.0.0.1
+symfony console app:allowed-ip:add ::1
 symfony console tailwind:build
 symfony serve
 ```
@@ -28,6 +30,25 @@ build, run `symfony console tailwind:build --minify --env=prod` before
 Open the URL printed by Symfony CLI. Press Ctrl+C to stop the server.
 If you used Docker, run `docker compose down` to stop the services and keep the data.
 
+## Manage application access
+
+The allowlist starts empty. Symfony returns HTTP 403 to unlisted clients before
+authentication, even if they have a session. The CLI remains available when the
+list is empty. Run the commands against the same environment as the application.
+
+Use an IPv4 or IPv6 address for one client, or a CIDR prefix for a network:
+
+```sh
+symfony console app:allowed-ip:add 192.0.2.0/24
+symfony console app:allowed-ip:list
+symfony console app:allowed-ip:remove 192.0.2.0/24
+```
+
+Behind a reverse proxy, set `SYMFONY_TRUSTED_PROXIES` to the addresses of
+your proxies (comma-separated) and `SYMFONY_TRUSTED_HEADERS` to the headers
+they set, for example `x-forwarded-for`. Make sure the proxy replaces untrusted
+forwarding headers. Allow the client addresses, not the proxy address.
+
 ## Optional local domain
 
 To use [money-talks.wip](https://money-talks.wip), run `symfony proxy:start`
@@ -36,6 +57,13 @@ and set your browser’s automatic proxy configuration URL to
 to trust Symfony’s local certificate authority.
 
 ## Make commands
+
+Before running the tests, create and migrate the test database:
+
+```sh
+symfony console doctrine:database:create --env=test --if-not-exists
+symfony console doctrine:migrations:migrate --env=test --no-interaction
+```
 
 | Command | Purpose |
 | --- | --- |
