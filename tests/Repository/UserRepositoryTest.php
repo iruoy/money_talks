@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Tests\Repository;
 
 use App\Entity\User;
+use App\Repository\UserRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\ORM\EntityManagerInterface;
@@ -73,6 +74,42 @@ final class UserRepositoryTest extends KernelTestCase
         $this->entityManager->flush();
 
         $duplicate = (new User())->setUsername('duplicate-test-user')->setPassword($hash);
+        $this->entityManager->persist($duplicate);
+
+        $this->expectException(UniqueConstraintViolationException::class);
+        $this->entityManager->flush();
+    }
+
+    public function testRecoveryEmailLookupNormalizesAddressesAndIgnoresInvalidInput(): void
+    {
+        $user = (new User())->setUsername('recovery-user')->setPassword('unused')->setEmail(' Recovery@EXAMPLE.COM ');
+        $this->entityManager->persist($user);
+        $this->entityManager->flush();
+        $this->entityManager->clear();
+
+        $repository = self::getContainer()->get(UserRepository::class);
+        $found = $repository->findOneByEmail(' RECOVERY@example.com ');
+        $this->assertInstanceOf(User::class, $found);
+        $this->assertSame($user->getId(), $found->getId());
+        $this->assertSame('recovery@example.com', $found->getEmail());
+        $this->assertNull($repository->findOneByEmail('nobody@example.com'));
+        $this->assertNull($repository->findOneByEmail(''));
+        $this->assertNull($repository->findOneByEmail('not-an-email'));
+    }
+
+    public function testRecoveryEmailMustBeUsableInBrowserEmailInputs(): void
+    {
+        $this->expectException(\InvalidArgumentException::class);
+        (new User())->setEmail('"alice"@example.com');
+    }
+
+    public function testDatabaseRejectsDuplicateRecoveryEmails(): void
+    {
+        $user = (new User())->setUsername('first-user')->setPassword('unused')->setEmail('duplicate@example.com');
+        $this->entityManager->persist($user);
+        $this->entityManager->flush();
+
+        $duplicate = (new User())->setUsername('second-user')->setPassword('unused')->setEmail(' DUPLICATE@EXAMPLE.COM ');
         $this->entityManager->persist($duplicate);
 
         $this->expectException(UniqueConstraintViolationException::class);

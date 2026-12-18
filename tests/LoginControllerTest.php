@@ -24,6 +24,8 @@ final class LoginControllerTest extends WebTestCase
 {
     private KernelBrowser $client;
     private Connection $connection;
+    private EntityManagerInterface $entityManager;
+    private User $user;
 
     protected function setUp(): void
     {
@@ -32,6 +34,7 @@ final class LoginControllerTest extends WebTestCase
         $container = self::getContainer();
         $container->get('cache.rate_limiter')->clear();
         $em = $container->get(EntityManagerInterface::class);
+        $this->entityManager = $em;
         $this->connection = $em->getConnection();
         $this->connection->beginTransaction();
         $em->createQuery('DELETE FROM '.AllowedIp::class)->execute();
@@ -40,6 +43,7 @@ final class LoginControllerTest extends WebTestCase
         $hasher = $container->get(UserPasswordHasherInterface::class);
         $em->createQuery('DELETE FROM '.User::class.' u WHERE u.username = :username')->setParameter('username', 'alice')->execute();
         $user = (new User())->setUsername('alice');
+        $this->user = $user;
         $user->setPassword($hasher->hashPassword($user, 'password'));
         $em->persist($user);
         $em->flush();
@@ -54,8 +58,12 @@ final class LoginControllerTest extends WebTestCase
         parent::tearDown();
     }
 
-    public function testLoginAndLogout(): void
+    #[DataProvider('recoveryEmails')]
+    public function testLoginAndLogout(?string $email): void
     {
+        $this->user->setEmail($email);
+        $this->entityManager->flush();
+
         $this->client->request('GET', '/');
         self::assertResponseRedirects('/login');
         $this->client->followRedirect();
@@ -77,6 +85,27 @@ final class LoginControllerTest extends WebTestCase
         $this->assertNotSame($sessionId, $this->client->getRequest()->getSession()->getId());
         $this->client->request('GET', '/');
         self::assertResponseRedirects('/login');
+    }
+
+    /**
+     * @return iterable<string, array{?string}>
+     */
+    public static function recoveryEmails(): iterable
+    {
+        yield 'without recovery email' => [null];
+        yield 'with recovery email' => ['alice@example.com'];
+    }
+
+    public function testRecoveryEmailDoesNotReplaceUsernameForLogin(): void
+    {
+        $this->user->setEmail('alice@example.com');
+        $this->entityManager->flush();
+
+        $this->client->request('GET', '/login');
+        $this->client->submitForm('Sign in', ['_username' => 'alice@example.com', '_password' => 'password']);
+        self::assertResponseRedirects('/login');
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('[role="alert"]', 'Invalid credentials.');
     }
 
     public function testRememberMeRequiresANewLoginAfterPasswordChange(): void

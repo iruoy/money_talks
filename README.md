@@ -54,14 +54,18 @@ Run the commands against the same environment as the application:
 
 ```sh
 symfony console app:user:create alice
+symfony console app:user:create bob --email=bob@example.com
 symfony console app:user:list
+symfony console app:user:change-email alice alice@example.com
 symfony console app:user:change-password alice
 symfony console app:user:delete alice
 ```
 
 Create and change-password ask for the new password twice in a terminal.
 The prompts hide what you type. If the terminal cannot hide the input, the
-command stops. Pass only the username on the command line.
+command stops. Do not pass passwords on the command line.
+Recovery email addresses are optional and must be unique regardless of case.
+Users sign in with their username, not their recovery email address.
 The list command prints usernames only. Delete defaults to no and only deletes
 the account when you answer `yes` or `y`.
 
