@@ -1,12 +1,18 @@
 {% extends 'base.html.twig' %}
+{% form_theme resetForm 'reset_password/form_theme.html.twig' %}
 
-{% block title %}Reset your password{% endblock %}
+{% block title %}{{ 'Reset your password'|trans }} | {{ parent() }}{% endblock %}
 
 {% block body %}
-    <h1>Reset your password</h1>
-
-    {{ form_start(resetForm) }}
-        {{ form_row(resetForm.plainPassword) }}
-        <button class="btn btn-primary">Reset password</button>
-    {{ form_end(resetForm) }}
+    <twig:Card variant="border" class="mx-auto max-w-sm">
+        <twig:Card:Body>
+            <twig:Card:Title as="h1">{{ 'Reset your password'|trans }}</twig:Card:Title>
+            {{ form_start(resetForm, {attr: {class: 'grid gap-4'}}) }}
+                {{ form_errors(resetForm) }}
+                {{ form_row(resetForm.plainPassword) }}
+                <twig:Button type="submit" color="primary">{{ 'Reset password'|trans }}</twig:Button>
+            {{ form_end(resetForm) }}
+            <a class="link link-primary" href="{{ path('app_login') }}">{{ 'Back to sign in'|trans }}</a>
+        </twig:Card:Body>
+    </twig:Card>
 {% endblock %}

@@ -19,6 +19,7 @@ final class ResetPasswordRequestFormType extends AbstractType
     {
         $builder
             ->add('email', EmailType::class, [
+                'label' => 'Recovery email address',
                 'attr' => ['autocomplete' => 'email'],
                 'constraints' => [
                     new NotBlank(

@@ -1,11 +1,16 @@
 {% extends 'base.html.twig' %}
 
-{% block title %}Password Reset Email Sent{% endblock %}
+{% block title %}{{ 'Check your email'|trans }} | {{ parent() }}{% endblock %}
 
 {% block body %}
-    <p>
-        If an account matching your email exists, then an email was just sent that contains a link that you can use to reset your password.
-        This link will expire in {{ resetToken.expirationMessageKey|trans(resetToken.expirationMessageData, 'ResetPasswordBundle') }}.
-    </p>
-    <p>If you don't receive an email please check your spam folder or <a href="{{ path('app_forgot_password_request') }}">try again</a>.</p>
+    <twig:Card variant="border" class="mx-auto max-w-sm">
+        <twig:Card:Body>
+            <twig:Card:Title as="h1">{{ 'Check your email'|trans }}</twig:Card:Title>
+            <p>{{ 'If an account matches that email address, you will receive a password reset link.'|trans }}</p>
+            {% set expiry = resetToken.expirationMessageKey|trans(resetToken.expirationMessageData, 'ResetPasswordBundle') %}
+            <p>{{ 'The link expires in %expiry%. If you do not receive an email, check your spam folder.'|trans({'%expiry%': expiry}) }}</p>
+            <a class="link link-primary" href="{{ path('app_forgot_password_request') }}">{{ 'Request a new link after the link expires'|trans }}</a>
+            <a class="link link-primary" href="{{ path('app_login') }}">{{ 'Back to sign in'|trans }}</a>
+        </twig:Card:Body>
+    </twig:Card>
 {% endblock %}

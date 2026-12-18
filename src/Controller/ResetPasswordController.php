@@ -36,6 +36,8 @@ final class ResetPasswordController extends AbstractController
         private readonly EntityManagerInterface $entityManager,
         #[Autowire(env: 'DEFAULT_URI')]
         private readonly string $defaultUri,
+        #[Autowire(env: 'MAILER_FROM_ADDRESS')]
+        private readonly string $mailerFromAddress,
     ) {
     }
 
@@ -59,7 +61,7 @@ final class ResetPasswordController extends AbstractController
                 }
             }
 
-            return $this->redirectToRoute('app_check_email');
+            return $this->redirectToRoute('app_check_email', status: Response::HTTP_SEE_OTHER);
         }
 
         return $this->render('reset_password/request.html.twig', ['requestForm' => $form]);
@@ -104,7 +106,7 @@ final class ResetPasswordController extends AbstractController
                 });
                 $this->cleanSessionAfterReset();
 
-                return $this->redirectToRoute('app_login');
+                return $this->redirectToRoute('app_login', status: Response::HTTP_SEE_OTHER);
             }
         } catch (ResetPasswordExceptionInterface) {
             $this->cleanSessionAfterReset();
@@ -134,7 +136,7 @@ final class ResetPasswordController extends AbstractController
 
             $path = $this->generateUrl('app_reset_password', ['token' => $resetToken->getToken()]);
             $email = (new TemplatedEmail())
-                ->from(new Address('no-reply@example.com', 'Money Talks'))
+                ->from(new Address($this->mailerFromAddress, 'Money Talks'))
                 ->to($address)
                 ->subject('Your password reset request')
                 ->htmlTemplate('reset_password/email.html.twig')

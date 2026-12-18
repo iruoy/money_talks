@@ -38,9 +38,10 @@ final class ChangePasswordFormType extends AbstractType
                         new PasswordStrength(),
                     ],
                     'label' => 'New password',
+                    'help' => 'Use at least 12 characters.',
                 ],
                 'second_options' => [
-                    'label' => 'Repeat Password',
+                    'label' => 'Confirm new password',
                 ],
                 'invalid_message' => 'The password fields must match.',
                 'mapped' => false,
