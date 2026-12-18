@@ -3,5 +3,8 @@ asset_mapper:
     # The paths to make available to the asset mapper.
     paths:
         - assets/
+    # Tailwind loads these files at build time, not in the browser.
+    excluded_patterns:
+        - '%kernel.project_dir%/assets/styles/daisyui{,*}.mjs'
     metadata_dir: '%kernel.project_dir%/var/assets'
     minimum_release_age: 604800

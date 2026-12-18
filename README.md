@@ -21,12 +21,35 @@ symfony console tailwind:build
 symfony serve
 ```
 
-The Symfony server watches for changes and rebuilds the CSS. For a production
-build, run `symfony console tailwind:build --minify --env=prod` before
-`symfony console asset-map:compile --env=prod`.
-
 Open the URL printed by Symfony CLI. Press Ctrl+C to stop the server.
 If you used Docker, run `docker compose down` to stop the services and keep the data.
+
+## Build CSS
+
+The Symfony server watches for changes and rebuilds the CSS. TailwindBundle
+downloads the pinned Tailwind CSS v4 executable on the first build. No Node.js
+or npm install is needed.
+
+Tailwind scans `templates/`, `src/` and `assets/` for complete class names. Keep
+class names literal in Twig and JavaScript so Tailwind can find them. The daisyUI
+v5.8.1 standalone plugin is checked in at `assets/styles/daisyui.mjs` as a
+build-time dependency, following the [Symfony UX AssetMapper instructions](https://ux.symfony.com/toolkit/kits/daisyui-5).
+To update daisyUI, replace the file with `daisyui.mjs` from the chosen
+[daisyUI v5 release](https://github.com/saadeghi/daisyui/releases) and update
+the version here.
+
+For production, build the CSS before compiling AssetMapper assets. Clear the
+production cache so AssetMapper does not reuse an older stylesheet:
+
+```sh
+symfony console tailwind:build --minify --env=prod
+symfony console cache:clear --no-warmup --env=prod
+symfony console asset-map:compile --env=prod
+```
+
+If you compile assets locally, remove the generated `public/assets/` and
+`var/assets/` directories before returning to development. Otherwise the server
+can keep serving the compiled production assets.
 
 ## Optional local domain
 
