@@ -8,6 +8,7 @@ use App\Command\UpdateExchangeRatesCommand;
 use App\ExchangeRate\ExchangeRateSynchronizer;
 use App\ExchangeRate\FloatRates\FloatRatesClient;
 use App\ExchangeRate\FloatRates\FloatRatesParser;
+use App\ExchangeRate\LockedExchangeRateSynchronizer;
 use App\Repository\ExchangeRateImport;
 use Doctrine\DBAL\Connection;
 use Monolog\Handler\TestHandler;
@@ -134,6 +135,6 @@ final class UpdateExchangeRatesCommandTest extends KernelTestCase
             $logger,
         );
 
-        return new CommandTester(new UpdateExchangeRatesCommand($synchronizer, $this->lockFactory, $logger));
+        return new CommandTester(new UpdateExchangeRatesCommand(new LockedExchangeRateSynchronizer($synchronizer, $this->lockFactory), $logger));
     }
 }
