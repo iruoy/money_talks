@@ -1,6 +1,9 @@
 # This configuration file is used by the Symfony CLI tool.
 # See https://symfony.com/doc/current/setup/symfony_cli.html for more information.
 
+proxy:
+    domains: [money-talks]
+
 http:
     use_gzip: true
 
