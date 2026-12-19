@@ -55,7 +55,12 @@ symfony console tailwind:build
 Replace `alice` with the desired username. Create the user in an interactive
 terminal and enter the password twice when prompted. The allowlist starts empty;
 add the actual client IP or network if accessing the app from another machine.
-The initial rate sync downloads FloatRates data and reports any failures.
+The initial sync can exit with code `1` if some FloatRates feeds return
+invalid JSON. If the command reports imported publications, you can continue
+with `symfony console tailwind:build` and use the available rates. Check
+`var/log/dev.log` for rejected feeds and [retry the sync](docs/operations.md#exchange-rate-synchronization)
+later. A retry skips unchanged publications. Without any stored rates, you can
+sign in but cannot convert amounts.
 
 Start the application:
 
