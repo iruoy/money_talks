@@ -11,12 +11,14 @@ use App\Entity\ExchangeRate;
 use App\Entity\User;
 use App\Repository\ExchangeRateRepository;
 use App\Twig\Components\CurrencyConverter;
+use Doctrine\Bundle\DoctrineBundle\DataCollector\DoctrineDataCollector;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Profiler\Profile;
 use Symfony\UX\LiveComponent\Test\InteractsWithLiveComponents;
 use Symfony\UX\LiveComponent\Test\TestLiveComponent;
 
@@ -85,26 +87,35 @@ final class CurrencyConverterTest extends WebTestCase
         self::assertResponseHeaderSame('Location', 'http://localhost/login');
     }
 
-    public function testConversionUpdatesWithTheAmountAndSourceCurrency(): void
+    public function testReactiveConversionUsesOneCatalogueQueryAndOneRateQueryPerRequest(): void
     {
         $this->addRates();
-        $live = $this->liveConverter();
+        $this->client->loginUser($this->user);
 
-        $component = $this->component($live);
-        $this->assertSame('EUR', $component->sourceCurrency);
-        $this->assertSame('USD 2.00', (string) $component->getResults()['USD']->amount);
+        // The profiler's first request would also include the fixture writes.
+        $this->client->request('GET', '/');
+        $this->client->enableProfiler();
+        $this->client->request('GET', '/');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('tbody tr:contains("USD") td:first-of-type', '2.00');
+        $this->assertConversionQueryCount(1);
 
-        $live->set('amount', '3.50');
+        $this->updateConverter('amount', '3.50');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('input[value="3.50"]');
-        $results = $this->component($live)->getResults();
-        $this->assertSame('USD 7.00', (string) $results['USD']->amount);
-        $this->assertSame('EUR', $results['USD']->quote->sourceCode);
+        self::assertSelectorTextSame('tbody tr:contains("USD") td:first-of-type', '7.00');
+        $this->assertConversionQueryCount(1);
 
-        $live->set('sourceCurrency', 'USD');
+        $this->updateConverter('sourceCurrency', 'USD');
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('option[value="USD"][selected]');
-        $this->assertSame('EUR 1.75', (string) $this->component($live)->getResults()['EUR']->amount);
+        self::assertSelectorTextSame('tbody tr:contains("EUR") td:first-of-type', '1.75');
+        $this->assertConversionQueryCount(1);
+
+        $this->updateConverter('amount', '0');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('#converter-amount[aria-invalid="true"]');
+        $this->assertConversionQueryCount(0);
     }
 
     public function testResultsShowEveryQuotedCurrencyWithItsExactAmountAndPublicationTime(): void
@@ -266,6 +277,10 @@ final class CurrencyConverterTest extends WebTestCase
         self::assertSelectorTextContains('#converter-no-rates', 'No exchange rates are available for AUD.');
         self::assertSelectorNotExists('#converter-missing-rates');
         self::assertSelectorNotExists('table');
+
+        $live->set('sourceCurrency', 'EUR');
+        self::assertSelectorNotExists('#converter-no-rates');
+        self::assertSelectorTextSame('tbody tr:contains("USD") td:first-of-type', '2.00');
     }
 
     public function testRateReadFailureShowsARetryInsteadOfMisreportingMissingRates(): void
@@ -287,10 +302,78 @@ final class CurrencyConverterTest extends WebTestCase
             $this->connection->rollBack();
         }
 
-        $live->set('amount', '4');
+        $live->refresh();
         self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('#converter-data-error');
-        self::assertSelectorTextContains('tbody tr:contains("USD")', '8.00');
+        self::assertSelectorExists('#converter-amount[value="3"]');
+        self::assertSelectorTextSame('tbody tr:contains("USD") td:first-of-type', '6.00');
+    }
+
+    public function testCatalogueReadFailureOffersAFullReload(): void
+    {
+        $this->addRates();
+        $this->client->loginUser($this->user);
+
+        $this->connection->beginTransaction();
+        try {
+            $this->connection->executeStatement('ALTER TABLE currency RENAME TO unavailable_currency');
+            $page = $this->client->request('GET', '/');
+            self::assertResponseIsSuccessful();
+            self::assertSelectorTextContains('#converter-data-error', 'Exchange rate data could not be loaded.');
+            $reloadLink = '[data-live-name-value="CurrencyConverter"] > a[href="/"][data-turbo="false"]';
+            self::assertSelectorTextSame($reloadLink, 'Reload converter');
+            self::assertSelectorExists('#converter-source[disabled]');
+            self::assertSelectorNotExists('#converter-no-currencies, button[data-action="live#$render"]');
+        } finally {
+            $this->connection->rollBack();
+        }
+
+        $this->client->click($page->filter($reloadLink)->link());
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('#converter-data-error');
+        self::assertSelectorExists('option[value="EUR"][selected]');
+        self::assertSelectorTextSame('tbody tr:contains("USD") td:first-of-type', '2.00');
+    }
+
+    private function updateConverter(string $model, string $value): void
+    {
+        $root = $this->client->getCrawler()->filter('[data-live-name-value="CurrencyConverter"]');
+        $endpoint = $root->attr('data-live-url-value');
+        $this->assertNotNull($endpoint);
+        $props = $root->attr('data-live-props-value');
+        $this->assertNotNull($props);
+
+        $this->client->enableProfiler();
+        $this->client->request('POST', $endpoint, [
+            'data' => json_encode(['props' => json_decode($props, true, flags: \JSON_THROW_ON_ERROR), 'updated' => [$model => $value]], \JSON_THROW_ON_ERROR),
+        ], server: [
+            'HTTP_ACCEPT' => 'application/vnd.live-component+html',
+            'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
+            'HTTP_X_LIVE_URL' => '/',
+        ]);
+    }
+
+    private function assertConversionQueryCount(int $rateQueries): void
+    {
+        $profile = $this->client->getProfile();
+        $this->assertInstanceOf(Profile::class, $profile);
+        $collector = $profile->getCollector('db');
+        $this->assertInstanceOf(DoctrineDataCollector::class, $collector);
+
+        $catalogueCount = $rateCount = 0;
+        foreach ($collector->getGroupedQueries() as $queries) {
+            foreach ($queries as $query) {
+                if (1 === preg_match('/\b(?:FROM|JOIN)\s+"?currency"?\b/i', $query['sql'])) {
+                    $catalogueCount += $query['count'];
+                }
+                if (1 === preg_match('/\b(?:FROM|JOIN)\s+"?(?:currency_pair|exchange_rate)"?\b/i', $query['sql'])) {
+                    $rateCount += $query['count'];
+                }
+            }
+        }
+
+        $this->assertSame(1, $catalogueCount);
+        $this->assertSame($rateQueries, $rateCount);
     }
 
     private function addRates(): void

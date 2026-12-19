@@ -74,29 +74,33 @@ final class IpAllowlistListenerTest extends WebTestCase
     public static function blockedRequests(): iterable
     {
         yield 'login' => ['/login', '192.0.2.8'];
-        yield 'live component' => ['/_components/example/save', '2001:db8::1'];
+        yield 'live component' => ['/_components/ExchangeRateHistory', '2001:db8::1'];
+        yield 'live action' => ['/_components/CurrencyConverter/selectPair', '192.0.2.8'];
         yield 'unknown route' => ['/unknown', '192.0.2.8'];
         yield 'missing IP' => ['/unknown', null];
     }
 
     #[DataProvider('allowedRequests')]
-    public function testAllowsRoutingForMatchingClients(string $entry, string $address): void
+    public function testAllowsRoutingOnlyForMatchingClients(string $entry, string $address, string $outside): void
     {
+        $this->client->disableReboot();
         $this->allow($entry);
-        $this->client->request('GET', '/unknown', server: ['REMOTE_ADDR' => $address]);
+        $this->client->request('GET', '/login', server: ['REMOTE_ADDR' => $address]);
+        self::assertResponseIsSuccessful();
 
-        self::assertResponseStatusCodeSame(Response::HTTP_NOT_FOUND);
+        $this->client->request('GET', '/login', server: ['REMOTE_ADDR' => $outside]);
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
     }
 
     /**
-     * @return iterable<string, array{string, string}>
+     * @return iterable<string, array{string, string, string}>
      */
     public static function allowedRequests(): iterable
     {
-        yield 'host' => ['192.0.2.7', '192.0.2.7'];
-        yield 'IPv6 host' => ['2001:db8::7', '2001:0DB8::7'];
-        yield 'IPv4 subnet' => ['192.0.2.0/24', '192.0.2.8'];
-        yield 'IPv6 subnet' => ['2001:db8::/32', '2001:db8:1::1'];
+        yield 'IPv4 host' => ['192.0.2.7', '192.0.2.7', '192.0.2.8'];
+        yield 'IPv6 host' => ['2001:db8::7', '2001:0DB8::7', '2001:db8::8'];
+        yield 'IPv4 subnet' => ['192.0.2.0/24', '192.0.2.8', '192.0.3.0'];
+        yield 'IPv6 subnet' => ['2001:db8::/32', '2001:db8:1::1', '2001:db9::'];
     }
 
     #[RunInSeparateProcess]

@@ -4,33 +4,35 @@ declare(strict_types=1);
 
 namespace App\Tests\MessageHandler;
 
-use App\ExchangeRate\ExchangeRateSynchronizer;
 use App\ExchangeRate\FloatRates\FloatRatesClient;
-use App\ExchangeRate\FloatRates\FloatRatesParser;
-use App\ExchangeRate\LockedExchangeRateSynchronizer;
 use App\Message\SynchronizeExchangeRates;
-use App\MessageHandler\SynchronizeExchangeRatesHandler;
-use App\Repository\ExchangeRateImport;
 use Doctrine\DBAL\Connection;
 use Monolog\Handler\TestHandler;
-use Monolog\Logger;
+use Psr\Log\LoggerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
-use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Clock\Test\ClockSensitiveTrait;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
+use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
-use Symfony\Component\Messenger\Handler\HandlersLocator;
-use Symfony\Component\Messenger\MessageBus;
-use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
-use Symfony\Component\Serializer\Normalizer\DenormalizerInterface;
-use Symfony\Component\Validator\Validator\ValidatorInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Worker;
+use Symfony\Component\Scheduler\Messenger\SchedulerTransport;
 
 final class SynchronizeExchangeRatesHandlerTest extends KernelTestCase
 {
+    use ClockSensitiveTrait;
+
+    private const string TRANSPORT = 'scheduler_exchange_rates';
     private const string INDEX = '<a href="/daily/usd.json">USD</a><a href="/daily/eur.json">EUR</a>';
     private const string USD = '{"eur":{"code":"EUR","name":"Euro","rate":0.9,"inverseRate":1.11,"date":"Sat, 19 Dec 2026 10:00:00 GMT"}}';
+    private const string EUR = '{"usd":{"code":"USD","name":"US Dollar","rate":1.11,"inverseRate":0.9,"date":"Sat, 19 Dec 2026 10:00:00 GMT"}}';
+
     private LockFactory $locks;
     private TestHandler $logs;
     private Connection $connection;
@@ -39,30 +41,68 @@ final class SynchronizeExchangeRatesHandlerTest extends KernelTestCase
     {
         $this->locks = new LockFactory(new InMemoryStore());
         $this->logs = new TestHandler();
-        $this->connection = self::getContainer()->get(Connection::class);
+        $container = self::getContainer();
+        $container->set('lock.default.factory', $this->locks);
+        $container->get(LoggerInterface::class)->pushHandler($this->logs);
+        $this->connection = $container->get(Connection::class);
         $this->connection->beginTransaction();
     }
 
     protected function tearDown(): void
     {
-        $this->connection->rollBack();
+        if (isset($this->connection) && $this->connection->isTransactionActive()) {
+            $this->connection->rollBack();
+        }
+
         parent::tearDown();
     }
 
-    public function testSuccessAndPartialFailureAreVisibleToMessenger(): void
+    public function testRegisteredWorkerHandlesScheduledMessageAndStoresRates(): void
     {
-        $success = new MockHttpClient([new MockResponse(self::INDEX), new MockResponse(self::USD), new MockResponse('{"usd":{"code":"USD","name":"US Dollar","rate":1.11,"inverseRate":0.9,"date":"Sat, 19 Dec 2026 10:00:00 GMT"}}')]);
-        $this->bus($success)->dispatch(new SynchronizeExchangeRates());
-        $this->assertSame(3, $success->getRequestsCount());
+        $http = new MockHttpClient([new MockResponse(self::INDEX), new MockResponse(self::USD), new MockResponse(self::EUR)]);
+        $events = new EventDispatcher();
+        $handled = [];
+        $events->addListener(WorkerMessageHandledEvent::class, static function (WorkerMessageHandledEvent $event) use (&$handled): void {
+            $handled[] = [$event->getReceiverName(), $event->getEnvelope()->getMessage()::class];
+        });
 
-        $failure = new MockHttpClient([new MockResponse(self::INDEX), new MockResponse(self::USD), new MockResponse('', ['http_code' => 404])]);
-        try {
-            $this->bus($failure)->dispatch(new SynchronizeExchangeRates());
-            self::fail('A partial failure must reach Messenger.');
-        } catch (HandlerFailedException $exception) {
-            $this->assertStringContainsString('failed: 1', $exception->getMessage());
-            $this->assertTrue($this->logs->hasErrorThatContains('Scheduled exchange rate synchronization failed'));
-        }
+        $this->runScheduledWorker($http, $events);
+
+        $this->assertSame([[self::TRANSPORT, SynchronizeExchangeRates::class]], $handled);
+        $this->assertSame(3, $http->getRequestsCount());
+        $this->assertSame(['1.11', '0.9', '2026-12-19 12:00:00'], $this->connection->fetchNumeric(<<<'SQL'
+            SELECT first_to_second, second_to_first, retrieved_at AT TIME ZONE 'UTC'
+            FROM exchange_rate JOIN currency_pair ON currency_pair_id = id
+            WHERE first_currency_code = 'EUR' AND second_currency_code = 'USD'
+              AND published_at = '2026-12-19 10:00:00+00'
+            SQL));
+        $probe = $this->locks->createLock('app:exchange-rates:update');
+        $this->assertTrue($probe->acquire());
+        $probe->release();
+    }
+
+    public function testWorkerReportsPartialFailureAfterNetworkRetry(): void
+    {
+        $http = new MockHttpClient([
+            new MockResponse(self::INDEX),
+            new MockResponse(self::USD),
+            new MockResponse([new TransportException('Connection interrupted')]),
+            new MockResponse([new TransportException('Connection interrupted again')]),
+        ]);
+        $events = new EventDispatcher();
+        $failures = [];
+        $events->addListener(WorkerMessageFailedEvent::class, static function (WorkerMessageFailedEvent $event) use (&$failures): void {
+            $failures[] = $event;
+        });
+
+        $this->runScheduledWorker($http, $events);
+
+        $this->assertCount(1, $failures);
+        $this->assertInstanceOf(SynchronizeExchangeRates::class, $failures[0]->getEnvelope()->getMessage());
+        $this->assertInstanceOf(HandlerFailedException::class, $failures[0]->getThrowable());
+        $this->assertStringContainsString('imported: 1, skipped: 0, failed: 1', $failures[0]->getThrowable()->getMessage());
+        $this->assertSame(4, $http->getRequestsCount());
+        $this->assertTrue($this->logs->hasErrorThatContains('Scheduled exchange rate synchronization failed'));
     }
 
     public function testContentionDoesNotFetchAndIsReported(): void
@@ -71,7 +111,8 @@ final class SynchronizeExchangeRatesHandlerTest extends KernelTestCase
         $this->assertTrue($lock->acquire());
         $http = new MockHttpClient();
         try {
-            $this->bus($http)->dispatch(new SynchronizeExchangeRates());
+            $this->mockHttp($http);
+            self::getContainer()->get(MessageBusInterface::class)->dispatch(new SynchronizeExchangeRates());
             self::fail('Lock contention must reach Messenger.');
         } catch (HandlerFailedException $exception) {
             $this->assertStringContainsString('already running', $exception->getMessage());
@@ -90,7 +131,8 @@ final class SynchronizeExchangeRatesHandlerTest extends KernelTestCase
             throw new \RuntimeException('Unexpected failure');
         });
         try {
-            $this->bus($http)->dispatch(new SynchronizeExchangeRates());
+            $this->mockHttp($http);
+            self::getContainer()->get(MessageBusInterface::class)->dispatch(new SynchronizeExchangeRates());
             self::fail('An exception must reach Messenger.');
         } catch (HandlerFailedException $exception) {
             $this->assertStringContainsString('Unexpected failure', $exception->getMessage());
@@ -100,18 +142,21 @@ final class SynchronizeExchangeRatesHandlerTest extends KernelTestCase
         }
     }
 
-    private function bus(MockHttpClient $http): MessageBus
+    private function runScheduledWorker(MockHttpClient $http, EventDispatcher $events): void
     {
-        $logger = new Logger('test', [$this->logs]);
-        $synchronizer = new ExchangeRateSynchronizer(
-            new FloatRatesClient($http, 'https://rates.example'),
-            new FloatRatesParser(self::getContainer()->get(DenormalizerInterface::class), self::getContainer()->get(ValidatorInterface::class)),
-            new ExchangeRateImport($this->connection, $logger),
-            new MockClock('2026-12-19 10:01:00 UTC'),
-            $logger,
-        );
-        $handler = new SynchronizeExchangeRatesHandler(new LockedExchangeRateSynchronizer($synchronizer, $this->locks), $logger);
+        $this->mockHttp($http);
+        $clock = self::mockTime('2026-12-19 00:00:00 UTC');
+        $container = self::getContainer();
+        $receiver = $container->get('messenger.transport.'.self::TRANSPORT);
+        $this->assertInstanceOf(SchedulerTransport::class, $receiver);
 
-        return new MessageBus([new HandleMessageMiddleware(new HandlersLocator([SynchronizeExchangeRates::class => [$handler]]))]);
+        $this->assertSame([], iterator_to_array($receiver->get(), false));
+        $clock->sleep(12 * 60 * 60);
+        new Worker([self::TRANSPORT => $receiver], $container->get('messenger.routable_message_bus'), $events)->run(['stop_when_empty' => true]);
+    }
+
+    private function mockHttp(MockHttpClient $http): void
+    {
+        self::getContainer()->set(FloatRatesClient::class, new FloatRatesClient($http, 'https://rates.example'));
     }
 }
