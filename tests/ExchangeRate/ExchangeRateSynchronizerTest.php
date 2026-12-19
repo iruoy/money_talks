@@ -12,6 +12,7 @@ use App\Repository\ExchangeRateImport;
 use Doctrine\DBAL\Connection;
 use Monolog\Handler\TestHandler;
 use Monolog\Logger;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -46,15 +47,39 @@ final class ExchangeRateSynchronizerTest extends KernelTestCase
         parent::tearDown();
     }
 
-    public function testCombinesOppositeFeedsBeforeWritingAndSkipsRepeats(): void
+    #[DataProvider('feedOrders')]
+    public function testCombinesOppositeFeedsBeforeWritingAndSkipsRepeats(string $index, string $first, string $second): void
     {
-        $this->assertEquals(new SyncResult(1, 0, 0), $this->sync(self::INDEX, self::USD, self::EUR));
+        $this->assertEquals(new SyncResult(1, 0, 0), $this->sync($index, $first, $second));
         $this->assertTrue($this->logs->hasWarningThatContains('Conflicting'));
         $this->assertSame([['EUR', 'USD', '1.11000000000000000002', '0.90000000000000000001']], $this->quotes());
 
         $this->clock->sleep(60);
-        $this->assertEquals(new SyncResult(0, 1, 0), $this->sync(self::INDEX, self::USD, self::EUR));
+        $this->assertEquals(new SyncResult(0, 1, 0), $this->sync($index, $first, $second));
+        $this->assertSame([['EUR', 'USD', '1.11000000000000000002', '0.90000000000000000001']], $this->quotes());
         $this->assertSame('2026-12-19 10:00:00', $this->connection->fetchOne("SELECT retrieved_at AT TIME ZONE 'UTC' FROM exchange_rate"));
+    }
+
+    /** @return iterable<string, array{string, string, string}> */
+    public static function feedOrders(): iterable
+    {
+        yield 'USD first' => [self::INDEX, self::USD, self::EUR];
+        yield 'EUR first' => ['<a href="/daily/eur.json">EUR</a><a href="/daily/usd.json">USD</a>', self::EUR, self::USD];
+    }
+
+    public function testIncompleteEntryDoesNotDiscardItsValidSiblingOrCreateCurrency(): void
+    {
+        $body = <<<'JSON'
+            {
+                "eur": {"code":"EUR","name":"Euro","rate":0.9,"inverseRate":1.11,"date":"Fri, 18 Dec 2026 22:55:02 GMT"},
+                "cad": {"code":"CAD","name":"Canadian Dollar","rate":1.42,"date":"Fri, 18 Dec 2026 22:55:02 GMT"}
+            }
+            JSON;
+
+        $this->assertEquals(new SyncResult(1, 0, 1), $this->sync('<a href="/daily/usd.json">USD</a>', $body));
+        $this->assertTrue($this->logs->hasWarningThatContains('Rejected FloatRates data'));
+        $this->assertSame([['EUR', 'USD', '1.11', '0.9']], $this->quotes());
+        $this->assertSame(['EUR', 'USD'], $this->connection->fetchFirstColumn('SELECT code FROM currency ORDER BY code'));
     }
 
     public function testPartialDownloadCanBeCompletedButCannotReplaceDirectQuotes(): void
