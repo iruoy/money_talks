@@ -17,7 +17,7 @@ final class MonetaryAmountValidator
     public function validate(string $amount, string $sourceCode): Money
     {
         if (1 !== preg_match('/\A[0-9]+(?:\.[0-9]+)?\z/', $amount)) {
-            throw new \InvalidArgumentException('The amount must be a positive decimal string.');
+            throw new \InvalidArgumentException('The amount must be a positive number. Use a period as the decimal separator.');
         }
 
         $decimal = BigDecimal::of($amount);
