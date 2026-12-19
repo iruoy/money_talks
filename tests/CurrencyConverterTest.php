@@ -155,10 +155,12 @@ final class CurrencyConverterTest extends WebTestCase
         self::assertSelectorTextContains('button.btn-primary[data-live-target-code-param="USD"][aria-current="true"]', 'Selected for history');
         self::assertSelectorExists('button[data-live-target-code-param="USD"][aria-label="Selected for history: EUR to USD"]');
 
-        $live->set('amount', '3');
+        $render = $live->set('amount', '3')->render();
+        $this->assertNull($live->getEmittedEvent($render, 'currencySourceChanged'));
         self::assertSelectorExists('button[data-live-target-code-param="USD"][aria-current="true"]');
 
-        $live->set('sourceCurrency', 'USD');
+        $render = $live->set('sourceCurrency', 'USD')->render();
+        $this->assertNotNull($live->getEmittedEvent($render, 'currencySourceChanged'));
         self::assertSelectorNotExists('button[aria-current="true"]');
         $render = $live->call('selectPair', ['sourceCode' => 'USD', 'targetCode' => 'EUR'])->render();
         $this->assertSame(['sourceCode' => 'USD', 'targetCode' => 'EUR'], $live->getEmittedEvent($render, 'currencyPairSelected')['data'] ?? null);

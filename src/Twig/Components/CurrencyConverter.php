@@ -92,6 +92,7 @@ final class CurrencyConverter
     {
         if ($previousSource !== $this->sourceCurrency) {
             $this->selectedTargetCode = null;
+            $this->emit('currencySourceChanged', componentName: 'ExchangeRateHistory');
         }
     }
 
