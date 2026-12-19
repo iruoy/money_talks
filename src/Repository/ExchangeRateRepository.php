@@ -52,10 +52,11 @@ final readonly class ExchangeRateRepository
 
     /**
      * Returns quotes in ascending publication order, including both endpoints of the range.
+     * A null start includes all earlier publications.
      *
      * @return list<ExchangeRateQuote>
      */
-    public function findHistory(string $sourceCode, string $targetCode, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    public function findHistory(string $sourceCode, string $targetCode, ?\DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
         [$firstCode, $secondCode] = strcmp($sourceCode, $targetCode) < 0
             ? [$sourceCode, $targetCode]
@@ -75,7 +76,7 @@ final readonly class ExchangeRateRepository
             'target' => $targetCode,
             'first' => $firstCode,
             'second' => $secondCode,
-            'from' => $from->format('Y-m-d H:i:s.uP'),
+            'from' => $from?->format('Y-m-d H:i:s.uP') ?? '-infinity',
             'to' => $to->format('Y-m-d H:i:s.uP'),
         ]);
     }
