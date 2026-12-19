@@ -1,33 +1,65 @@
 # Money Talks
 
-## Run locally
+## Install and run locally
 
-You need PHP 8.5 with PHP-FPM and `pdo_pgsql`, Composer and the Symfony CLI.
+Start from a fresh checkout and run the commands below from the project root.
+You need PHP 8.5 or later, PHP-FPM, the PHP PostgreSQL driver (`pdo_pgsql`),
+Composer, the Symfony CLI, Docker and Docker Compose. Composer checks the
+remaining PHP extension requirements. PostgreSQL 18 is used by the default
+Compose configuration. Internet access is needed to install dependencies,
+download the Tailwind executable and fetch exchange rates.
 
-Run `symfony composer install` from the project root. Choose one of the following
-ways to run PostgreSQL 18.
+```sh
+symfony composer install
+docker compose up -d --wait
+```
 
-- For **local PostgreSQL**, keep `.env` unchanged. Use `.env.local` to override
-  settings such as `DATABASE_URL` only if needed. To create the database,
-  run `symfony console doctrine:database:create --if-not-exists`.
-- For **Docker Compose**, run `docker compose up -d --wait` to start PostgreSQL
-  and Mailpit. Symfony CLI detects their connection settings automatically.
+Composer installs PHP dependencies and runs `importmap:install` to download
+frontend dependencies. Compose starts PostgreSQL and Mailpit. The Symfony CLI
+detects their connection settings when you use `symfony console` and
+`symfony serve`.
 
-Run the migrations, allow local connections, create the first user, build the
-CSS and start the application.
+The committed `.env` and `.env.dev` files provide development defaults. Put
+local overrides in the ignored `.env.local` file, not in committed files. Real
+environment variables take precedence. For example, set `DATABASE_URL` there
+if you use a separate database. Use a private `APP_SECRET` outside development;
+see [Sign-in security](#sign-in-security).
+
+Alternatively, use a local PostgreSQL 18 server instead of Compose. Configure
+`DATABASE_URL` in `.env.local` if its connection details differ from `.env`,
+and create the database with
+`symfony console doctrine:database:create --if-not-exists`.
+
+Run the migrations, allow local connections, create the first user, fetch
+exchange rates and build the CSS:
 
 ```sh
 symfony console doctrine:migrations:migrate --no-interaction --allow-no-migration
 symfony console app:allowed-ip:add 127.0.0.1
 symfony console app:allowed-ip:add ::1
 symfony console app:user:create alice
+symfony console app:exchange-rates:update
 symfony console tailwind:build
+```
+
+Replace `alice` with the desired username. Create the user in an interactive
+terminal and enter the password twice when prompted. The allowlist starts empty;
+add the actual client IP or network if accessing the app from another machine.
+The initial rate sync downloads FloatRates data and reports any failures.
+
+Start the application:
+
+```sh
 symfony serve
 ```
 
 Open the URL printed by Symfony CLI and sign in with the username and password
 you chose. Press Ctrl+C to stop the server.
 If you used Docker, run `docker compose down` to stop the services and keep the data.
+For production asset compilation, see [Build CSS](#build-css).
+
+See [operations](docs/operations.md) for operational procedures and
+[architecture](docs/architecture.md) for the application design.
 
 ## Manage application access
 
