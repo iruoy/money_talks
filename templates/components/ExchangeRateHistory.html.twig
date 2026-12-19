@@ -20,11 +20,20 @@
                 {{ 'Switch direction'|trans }}
             </twig:Button>
         </div>
+        {% set chart = this.chart %}
         {% if this.rateDataFailed %}
             <p class="mt-2 text-sm text-error" role="status">{{ 'Exchange rate history could not be loaded.'|trans }}</p>
             <twig:Button class="mt-2" size="sm" data-action="live#$render">{{ 'Try again'|trans }}</twig:Button>
-        {% elseif this.quotes is empty %}
+        {% elseif chart is null %}
             <p class="mt-2" role="status">{{ 'No exchange rates were published for this pair in the selected period.'|trans }}</p>
+        {% else %}
+            <div class="relative mt-4 h-64 sm:h-80">
+                {{ render_chart(chart, {
+                    id: 'exchange-rate-history-chart',
+                    role: 'img',
+                    'aria-label': 'Exchange rate history: %source% to %target%'|trans({'%source%': sourceCode, '%target%': targetCode})
+                }) }}
+            </div>
         {% endif %}
     {% endif %}
 </section>

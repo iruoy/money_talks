@@ -40,9 +40,11 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
 
         $this->user = (new User())->setUsername('history-user')->setPassword('unused');
         $eur = new Currency('EUR', 'Euro');
+        $gbp = new Currency('GBP', 'British Pound');
         $usd = new Currency('USD', 'US Dollar');
         $pair = new CurrencyPair($eur, $usd);
-        foreach ([$this->user, new AllowedIp('192.0.2.37'), $eur, $usd, $pair] as $entity) {
+        $gbpPair = new CurrencyPair($eur, $gbp);
+        foreach ([$this->user, new AllowedIp('192.0.2.37'), $eur, $gbp, $usd, $pair, $gbpPair] as $entity) {
             $manager->persist($entity);
         }
         $manager->flush();
@@ -57,6 +59,14 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
             $published = new \DateTimeImmutable($date.'T12:00:00Z');
             $repository->insert(new ExchangeRate($pair, $forward, $reverse, $published, $published));
         }
+
+        $repository->insert(new ExchangeRate(
+            $gbpPair,
+            '0.876543210987654321',
+            '1.140845',
+            new \DateTimeImmutable('2026-10-15T12:00:00Z'),
+            new \DateTimeImmutable('2026-10-16T12:00:00Z'),
+        ));
     }
 
     protected function tearDown(): void
@@ -76,6 +86,7 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('[data-live-name-value="ExchangeRateHistory"]', 'Select a currency pair');
         self::assertSelectorNotExists('[data-live-action-param="switchDirection"]');
+        self::assertSelectorNotExists('#exchange-rate-history-chart');
     }
 
     public function testSelectionUsesThirtyDaysAndPeriodsFilterChronologicalQuotes(): void
@@ -132,6 +143,37 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
         $this->assertSame('90', $component->period);
     }
 
+    public function testLiveResponsesKeepTheChartCanvasAndUpdateItsData(): void
+    {
+        $live = $this->liveHistory();
+        $live->emit('currencyPairSelected', ['sourceCode' => 'EUR', 'targetCode' => 'USD']);
+        $this->assertChart('USD per 1 EUR', ['2026-11-25', '2026-12-17'], ['3', '2']);
+
+        $live->call('selectPeriod', ['period' => '7']);
+        $this->assertChart('USD per 1 EUR', ['2026-12-17'], ['2']);
+
+        $live->call('switchDirection');
+        $this->assertChart('EUR per 1 USD', ['2026-12-17'], ['0.5']);
+
+        $live->call('selectPeriod', ['period' => 'all']);
+        $this->assertChart('EUR per 1 USD', ['2026-09-01', '2026-10-01', '2026-11-25', '2026-12-17'], ['0.2', '0.25', '0.33333', '0.5']);
+
+        $live->emit('currencyPairSelected', ['sourceCode' => 'EUR', 'targetCode' => 'GBP']);
+        $this->assertChart('GBP per 1 EUR', ['2026-10-15'], ['0.876543210987654321']);
+
+        $live->call('selectPeriod', ['period' => '30']);
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('[data-live-name-value="ExchangeRateHistory"]', 'No exchange rates were published');
+        self::assertSelectorNotExists('#exchange-rate-history-chart');
+
+        $live->call('selectPeriod', ['period' => 'all']);
+        $this->assertChart('GBP per 1 EUR', ['2026-10-15'], ['0.876543210987654321']);
+
+        $live->emit('currencySourceChanged');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('#exchange-rate-history-chart');
+    }
+
     public function testInvalidLiveArgumentsDoNotChangeTheSelection(): void
     {
         $live = $this->liveHistory();
@@ -172,6 +214,7 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
             self::assertSelectorTextContains('[data-live-name-value="ExchangeRateHistory"]', 'Exchange rate history could not be loaded.');
             self::assertSelectorTextContains('[data-live-name-value="ExchangeRateHistory"]', 'EUR to USD');
             self::assertSelectorTextSame('button[data-action="live#$render"]', 'Try again');
+            self::assertSelectorNotExists('#exchange-rate-history-chart');
         } finally {
             $this->connection->rollBack();
         }
@@ -180,6 +223,43 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorNotExists('button[data-action="live#$render"]');
         $this->assertSame(['3', '2'], array_column($this->component($live)->getQuotes(), 'rate'));
+    }
+
+    /**
+     * @param list<string> $dates
+     * @param list<string> $rates
+     */
+    private function assertChart(string $label, array $dates, array $rates): void
+    {
+        self::assertResponseIsSuccessful();
+        $canvas = $this->client->getCrawler()->filter('canvas#exchange-rate-history-chart[data-controller~="symfony--ux-chartjs--chart"]');
+        $this->assertCount(1, $canvas);
+        $payload = $canvas->attr('data-symfony--ux-chartjs--chart-view-value');
+        $this->assertNotNull($payload);
+        $view = json_decode($payload, true, flags: \JSON_THROW_ON_ERROR);
+        $this->assertIsArray($view);
+        $this->assertSame('line', $view['type']);
+
+        $data = $view['data'];
+        $this->assertIsArray($data);
+        $this->assertSame($dates, $data['labels']);
+        $datasets = $data['datasets'];
+        $this->assertIsArray($datasets);
+        $this->assertCount(1, $datasets);
+        $dataset = $datasets[0];
+        $this->assertIsArray($dataset);
+        $this->assertSame($label, $dataset['label']);
+        $this->assertSame($rates, $dataset['data']);
+        if (1 === \count($rates)) {
+            $this->assertGreaterThan(0, $dataset['pointRadius']);
+        }
+
+        $options = $view['options'];
+        $this->assertIsArray($options);
+        $this->assertSame([
+            'x' => ['title' => ['display' => true, 'text' => 'Publication date']],
+            'y' => ['title' => ['display' => true, 'text' => $label]],
+        ], $options['scales']);
     }
 
     private function liveHistory(): TestLiveComponent

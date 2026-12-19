@@ -10,6 +10,9 @@ use Brick\Money\Currency;
 use Brick\Money\Exception\UnknownCurrencyException;
 use Doctrine\DBAL\Exception as DatabaseException;
 use Psr\Log\LoggerInterface;
+use Symfony\Contracts\Translation\TranslatorInterface;
+use Symfony\UX\Chartjs\Builder\ChartBuilderInterface;
+use Symfony\UX\Chartjs\Model\Chart;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\Attribute\LiveArg;
@@ -40,6 +43,8 @@ final class ExchangeRateHistory
     public function __construct(
         private readonly HistoryQuery $history,
         private readonly LoggerInterface $logger,
+        private readonly ChartBuilderInterface $chartBuilder,
+        private readonly TranslatorInterface $translator,
     ) {
     }
 
@@ -113,6 +118,40 @@ final class ExchangeRateHistory
         $this->getQuotes();
 
         return $this->rateDataFailed;
+    }
+
+    public function getChart(): ?Chart
+    {
+        $quotes = $this->getQuotes();
+        if ([] === $quotes) {
+            return null;
+        }
+
+        $label = $this->translator->trans('%target% per 1 %source%', [
+            '%target%' => $quotes[0]->targetCode,
+            '%source%' => $quotes[0]->sourceCode,
+        ]);
+
+        return $this->chartBuilder->createChart(Chart::TYPE_LINE)
+            ->setData([
+                'labels' => array_map(static fn (ExchangeRateQuote $quote): string => $quote->publishedAt->format('Y-m-d'), $quotes),
+                'datasets' => [[
+                    'label' => $label,
+                    'data' => array_column($quotes, 'rate'),
+                    'borderColor' => '#3b82f6',
+                    'backgroundColor' => '#3b82f6',
+                    'pointRadius' => 1 === \count($quotes) ? 4 : 0,
+                ]],
+            ])
+            ->setOptions([
+                'maintainAspectRatio' => false,
+                'interaction' => ['intersect' => false],
+                'plugins' => ['legend' => ['display' => false]],
+                'scales' => [
+                    'x' => ['title' => ['display' => true, 'text' => $this->translator->trans('Publication date')]],
+                    'y' => ['title' => ['display' => true, 'text' => $label]],
+                ],
+            ]);
     }
 
     private function resetQuotes(): void
