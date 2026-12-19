@@ -125,6 +125,85 @@ A lock conflict, a synchronization error, or a nonzero failed count is logged
 and reported to Messenger as a failed message. Inspect the schedule with `symfony console debug:scheduler` and handler registration with
 `symfony console debug:messenger`.
 
+## Read-only API
+
+The API uses the application's signed-in session and IP allowlist. Add the
+client IP as described in **Manage application access**, start the app, and
+sign in through the browser as described in **Run locally**. From the signed-in
+page, open the browser developer console and run a same-origin request:
+
+```js
+fetch('/api/v1/rates/EUR/USD').then(async response => console.log(response.status, await response.json()));
+```
+
+Replace the path with any request below. The browser sends the session cookie
+automatically. Do not copy passwords or session cookies into commands, shared
+scripts, or bug reports. Use HTTPS outside local development.
+
+| Method | Example request | Result |
+| --- | --- | --- |
+| GET | `/api/v1/currencies` | Available currency codes and names |
+| GET | `/api/v1/rates/EUR` | Latest rates for all available targets |
+| GET | `/api/v1/rates/EUR/USD` | Latest EUR to USD rate |
+| GET | `/api/v1/rates/EUR/USD/history?days=30` | Published EUR to USD quotes in chronological order |
+| GET | `/api/v1/convert/EUR?amount=100` | Converted amounts for all available targets |
+| GET | `/api/v1/convert/EUR/USD?amount=100` | One conversion from EUR to USD |
+
+These example responses depend on the imported data. Rates and amounts are
+decimal strings, and `publishedAt` is a UTC timestamp.
+
+`GET /api/v1/currencies`:
+
+```json
+{"currencies":[{"code":"EUR","name":"Euro"},{"code":"JPY","name":"Japanese Yen"},{"code":"USD","name":"US Dollar"}]}
+```
+
+`GET /api/v1/rates/EUR`:
+
+```json
+{"source":"EUR","rates":[{"target":"JPY","rate":"173.01038838","publishedAt":"2026-12-18T12:55:10Z"},{"target":"USD","rate":"1.07275211","publishedAt":"2026-12-18T12:55:10Z"}]}
+```
+
+`GET /api/v1/rates/EUR/USD`:
+
+```json
+{"source":"EUR","target":"USD","rate":"1.07275211","publishedAt":"2026-12-18T12:55:10Z"}
+```
+
+`GET /api/v1/rates/EUR/USD/history?days=30`:
+
+```json
+{"source":"EUR","target":"USD","rates":[{"rate":"1.07000000","publishedAt":"2026-12-17T12:55:10Z"},{"rate":"1.07275211","publishedAt":"2026-12-18T12:55:10Z"}]}
+```
+
+`GET /api/v1/convert/EUR?amount=100`:
+
+```json
+{"source":"EUR","sourceAmount":"100.00","conversions":[{"target":"JPY","targetAmount":"17301","rate":"173.01038838","publishedAt":"2026-12-18T12:55:10Z"},{"target":"USD","targetAmount":"107.28","rate":"1.07275211","publishedAt":"2026-12-18T12:55:10Z"}]}
+```
+
+`GET /api/v1/convert/EUR/USD?amount=100`:
+
+```json
+{"source":"EUR","target":"USD","sourceAmount":"100.00","targetAmount":"107.28","rate":"1.07275211","publishedAt":"2026-12-18T12:55:10Z"}
+```
+
+Path currency codes must be available three-letter uppercase ASCII codes. Source
+and target must differ. Conversion `amount` is required, is in the source
+currency, and must be greater than zero. Use digits and an optional decimal
+point, with no more fractional digits than the source currency supports.
+History accepts `days=7`, `30`, or `90`; the default is `30`.
+History returns an empty `rates` array when an existing pair has no quotes in
+the period. All-target responses include only available rates or usable
+conversions.
+
+Errors use JSON such as
+`{"code":"invalid_request","message":"The request parameters are invalid."}`.
+HTTP 400 means invalid parameters, 401 means authentication is required, 403
+means access is denied (including an unlisted IP), and 404 means a currency,
+history pair, or route was not found. HTTP 503 means no rate or usable conversion
+is available for the requested pair or source.
+
 ## Build CSS
 
 The Symfony server watches for changes and rebuilds the CSS. TailwindBundle
