@@ -193,22 +193,26 @@ to trust Symfony’s local certificate authority.
 
 ## Run tests
 
-Before running database tests, create and migrate the test database:
+Build the Tailwind stylesheet for tests that render pages. Create and migrate
+the test database before running database tests:
 
 ```sh
+symfony console tailwind:build
 symfony console doctrine:database:create --env=test --if-not-exists
 symfony console doctrine:migrations:migrate --env=test --no-interaction
 make test
 ```
 
-## Make commands
-
-Before running the tests, create and migrate the test database:
+To validate service wiring, configuration, templates and the migrated test schema:
 
 ```sh
-symfony console doctrine:database:create --env=test --if-not-exists
-symfony console doctrine:migrations:migrate --env=test --no-interaction
+symfony console lint:container --env=test
+symfony console lint:yaml config/ --env=test
+symfony console lint:twig templates/ --env=test
+symfony console doctrine:schema:validate --env=test
 ```
+
+## Make commands
 
 | Command | Purpose |
 | --- | --- |

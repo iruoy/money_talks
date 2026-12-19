@@ -163,11 +163,14 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
 
         $live->call('selectPeriod', ['period' => '30']);
         self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('button[aria-pressed="true"]', '30 days');
         self::assertSelectorTextContains('[data-live-name-value="ExchangeRateHistory"]', 'No exchange rates were published');
+        self::assertSelectorNotExists('button[data-action="live#$render"]');
         self::assertSelectorNotExists('#exchange-rate-history-chart');
 
         $live->call('selectPeriod', ['period' => 'all']);
         $this->assertChart('GBP per 1 EUR', ['2026-10-15'], ['0.876543210987654321']);
+        self::assertSelectorTextNotContains('[data-live-name-value="ExchangeRateHistory"]', 'No exchange rates were published');
 
         $live->emit('currencySourceChanged');
         self::assertResponseIsSuccessful();
