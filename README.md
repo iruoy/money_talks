@@ -1,10 +1,20 @@
 # Money Talks
 
+Money Talks converts amounts using the latest stored FloatRates quotes and
+charts the rate history collected by the application.
+
+- [Install and run locally](#install-and-run-locally)
+- [Manage users, IP access and production settings](docs/operations.md)
+- [Update rates manually or run the scheduler](docs/operations.md#exchange-rate-synchronization)
+- [Run tests and quality checks](docs/operations.md#tests-and-quality-checks)
+- [Understand the architecture and trade-offs](docs/architecture.md)
+
 ## Install and run locally
 
 Start from a fresh checkout and run the commands below from the project root.
 You need PHP 8.5 or later, PHP-FPM, the PHP PostgreSQL driver (`pdo_pgsql`),
-Composer, the Symfony CLI, Docker and Docker Compose. Composer checks the
+Composer, the Symfony CLI, Docker and Docker Compose. Install `make` for
+the test and quality commands. Composer checks the
 remaining PHP extension requirements. PostgreSQL 18 is used by the default
 Compose configuration. Internet access is needed to install dependencies,
 download the Tailwind executable and fetch exchange rates.
@@ -56,46 +66,9 @@ symfony serve
 Open the URL printed by Symfony CLI and sign in with the username and password
 you chose. Press Ctrl+C to stop the server.
 If you used Docker, run `docker compose down` to stop the services and keep the data.
-For production asset compilation, see [Build CSS](#build-css).
 
-See [operations](docs/operations.md) for operational procedures and
-[architecture](docs/architecture.md) for the application design.
-
-## Manage application access
-
-The allowlist starts empty. Symfony returns HTTP 403 to unlisted clients before
-authentication, even if they have a session. The CLI remains available when the
-list is empty. Run the commands against the same environment as the application.
-
-Use an IPv4 or IPv6 address for one client, or a CIDR prefix for a network:
-
-```sh
-symfony console app:allowed-ip:add 192.0.2.0/24
-symfony console app:allowed-ip:list
-symfony console app:allowed-ip:remove 192.0.2.0/24
-```
-
-Behind a reverse proxy, set `SYMFONY_TRUSTED_PROXIES` to the addresses of
-your proxies (comma-separated) and `SYMFONY_TRUSTED_HEADERS` to the headers
-they set, for example `x-forwarded-for`. Make sure the proxy replaces untrusted
-forwarding headers. Allow the client addresses, not the proxy address.
-
-## Manage user accounts
-
-Run the commands against the same environment as the application:
-
-```sh
-symfony console app:user:create alice
-symfony console app:user:list
-symfony console app:user:change-password alice
-symfony console app:user:delete alice
-```
-
-Create and change-password ask for the new password twice in a terminal.
-The prompts hide what you type. If the terminal cannot hide the input, the
-command stops. Pass only the username on the command line.
-The list command prints usernames only. Delete defaults to no and only deletes
-the account when you answer `yes` or `y`.
+The web server does not refresh rates. For automatic updates every 12 hours,
+run the [scheduler worker](docs/operations.md#scheduler-worker) separately.
 
 ## Sign-in security
 
@@ -119,44 +92,6 @@ Symfony limits failed sign-ins to five per minute for a username and client
 IP, and 25 per minute across usernames for that IP. IPv6 addresses share
 limits within a /64 network.
 
-## Update exchange rates
-
-Run the database migrations, then synchronize the available FloatRates feeds:
-
-```sh
-symfony console app:exchange-rates:update
-```
-
-`FLOATRATES_ORIGIN` defaults to `https://www.floatrates.com`. To use another
-origin, set an HTTPS URL with no path or port. `LOCK_DSN` defaults to `flock`,
-which prevents overlapping runs on the same host when they share the lock
-directory. If the command can run on multiple hosts, configure each to use
-the same non-expiring lock store, such as a shared PostgreSQL advisory lock
-backend (`postgresql+advisory://...`).
-
-The command reports counts for imported (new or updated pair publications),
-skipped (publications already stored without changes), and failed (discovery,
-download, validation, or storage failures). Exit code `0` means no failures,
-even if nothing was imported. Exit code `1` means the run failed or had partial
-failures, which are recorded in the application logs. Exit code `75` means
-another run holds the lock and this run did not start.
-
-### Automatic synchronization worker
-
-Run a long-lived worker:
-
-```sh
-symfony console messenger:consume scheduler_exchange_rates
-```
-
-The schedule dispatches `App\Message\SynchronizeExchangeRates` every 12 hours
-starting from when the worker starts. Restarting the worker resets the interval;
-missed runs are not replayed. Keep one scheduler worker running and use a process
-manager to restart it if it exits. The worker shares the command's nonblocking lock.
-A lock conflict, a synchronization error, or a nonzero failed count is logged
-and reported to Messenger as a failed message. Inspect the schedule with `symfony console debug:scheduler` and handler registration with
-`symfony console debug:messenger`.
-
 ## Build CSS
 
 The Symfony server watches for changes and rebuilds the CSS. TailwindBundle
@@ -171,14 +106,7 @@ To update daisyUI, replace the file with `daisyui.mjs` from the chosen
 [daisyUI v5 release](https://github.com/saadeghi/daisyui/releases) and update
 the version here.
 
-For production, build the CSS before compiling AssetMapper assets. Clear the
-production cache so AssetMapper does not reuse an older stylesheet:
-
-```sh
-symfony console tailwind:build --minify --env=prod
-symfony console cache:clear --no-warmup --env=prod
-symfony console asset-map:compile --env=prod
-```
+For production, follow the [asset build steps](docs/operations.md#production-configuration).
 
 If you compile assets locally, remove the generated `public/assets/` and
 `var/assets/` directories before returning to development. Otherwise the server
@@ -223,28 +151,9 @@ and set your browser’s automatic proxy configuration URL to
 `http://127.0.0.1:7080/proxy.pac`. If needed, run `symfony server:ca:install`
 to trust Symfony’s local certificate authority.
 
-## Run tests
-
-Build the Tailwind stylesheet for tests that render pages. Create and migrate
-the test database before running database tests:
-
-```sh
-symfony console tailwind:build
-symfony console doctrine:database:create --env=test --if-not-exists
-symfony console doctrine:migrations:migrate --env=test --no-interaction
-make test
-```
-
-To validate service wiring, configuration, templates and the migrated test schema:
-
-```sh
-symfony console lint:container --env=test
-symfony console lint:yaml config/ --env=test
-symfony console lint:twig templates/ --env=test
-symfony console doctrine:schema:validate --env=test
-```
-
 ## Make commands
+
+Before `make test`, [prepare the test database](docs/operations.md#tests-and-quality-checks).
 
 | Command | Purpose |
 | --- | --- |
