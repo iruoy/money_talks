@@ -17,13 +17,20 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+use Symfony\Component\Security\Core\Exception\InvalidCsrfTokenException;
 use Symfony\Component\Security\Core\Exception\TooManyLoginAttemptsAuthenticationException;
 use Symfony\Component\Security\Http\SecurityRequestAttributes;
 
 final class LoginControllerTest extends WebTestCase
 {
+    private const array CROSS_ORIGIN = [
+        'HTTP_ORIGIN' => 'https://other.example',
+        'HTTP_REFERER' => 'https://other.example/form',
+    ];
+
     private KernelBrowser $client;
     private Connection $connection;
+    private User $user;
 
     protected function setUp(): void
     {
@@ -39,9 +46,9 @@ final class LoginControllerTest extends WebTestCase
 
         $hasher = $container->get(UserPasswordHasherInterface::class);
         $em->createQuery('DELETE FROM '.User::class.' u WHERE u.username = :username')->setParameter('username', 'alice')->execute();
-        $user = (new User())->setUsername('alice');
-        $user->setPassword($hasher->hashPassword($user, 'password'));
-        $em->persist($user);
+        $this->user = (new User())->setUsername('alice');
+        $this->user->setPassword($hasher->hashPassword($this->user, 'password'));
+        $em->persist($this->user);
         $em->flush();
     }
 
@@ -135,10 +142,58 @@ final class LoginControllerTest extends WebTestCase
         $this->assertInstanceOf(TooManyLoginAttemptsAuthenticationException::class, $error);
     }
 
-    public function testMissingLogoutTokenLeavesSessionAuthenticated(): void
+    public function testCrossOriginLoginLeavesSessionAnonymous(): void
     {
         $this->client->request('GET', '/login');
-        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password']);
+        $this->client->submitForm('Sign in', [
+            '_username' => 'alice',
+            '_password' => 'password',
+        ], serverParameters: self::CROSS_ORIGIN);
+        $this->assertLoginRejectedByCsrf();
+    }
+
+    public function testCrossOriginLogoutLeavesSessionAuthenticated(): void
+    {
+        $this->client->loginUser($this->user);
+        $this->client->request('GET', '/');
+        $this->client->submitForm('Sign out', serverParameters: self::CROSS_ORIGIN);
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->client->request('GET', '/');
+        self::assertSelectorTextContains('h1', 'alice');
+    }
+
+    public function testDoubleSubmitRequiresMatchingCookieForLoginAndLogout(): void
+    {
+        $token = str_repeat('a', 24);
+        $credentials = ['_username' => 'alice', '_password' => 'password'];
+        $this->client->request('GET', '/login');
+        $this->client->getCookieJar()->set(new Cookie('csrf-token_'.$token, 'csrf-token'));
+        // BrowserKit otherwise supplies a same-origin Referer from the previous request.
+        $this->client->getHistory()->clear();
+        $this->client->submitForm('Sign in', $credentials + ['_csrf_token' => str_repeat('b', 24)]);
+        $this->assertLoginRejectedByCsrf();
+
+        $this->client->followRedirect();
+        $this->client->getHistory()->clear();
+        $this->client->submitForm('Sign in', $credentials + ['_csrf_token' => $token]);
+        self::assertResponseRedirects('/');
+        $this->client->followRedirect();
+        $logoutToken = str_repeat('c', 24);
+        $this->client->getCookieJar()->set(new Cookie('csrf-token_'.$logoutToken, 'csrf-token'));
+        $this->client->getHistory()->clear();
+        $this->client->submitForm('Sign out', ['_csrf_token' => str_repeat('d', 24)]);
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->client->request('GET', '/');
+        self::assertSelectorTextContains('h1', 'alice');
+
+        $this->client->getHistory()->clear();
+        $this->client->submitForm('Sign out', ['_csrf_token' => $logoutToken]);
+        self::assertResponseRedirects('/login');
+    }
+
+    public function testMissingLogoutTokenLeavesSessionAuthenticated(): void
+    {
+        $this->client->loginUser($this->user);
         $this->client->request('POST', '/logout');
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
         $this->client->request('GET', '/');
@@ -170,5 +225,14 @@ final class LoginControllerTest extends WebTestCase
         yield 'unknown username' => ['unknown', 'password', 'csrf-token'];
         yield 'wrong password' => ['alice', 'wrong', 'csrf-token'];
         yield 'invalid token' => ['alice', 'password', 'invalid'];
+    }
+
+    private function assertLoginRejectedByCsrf(): void
+    {
+        self::assertResponseRedirects('/login');
+        $error = $this->client->getRequest()->getSession()->get(SecurityRequestAttributes::AUTHENTICATION_ERROR);
+        $this->assertInstanceOf(InvalidCsrfTokenException::class, $error);
+        $this->client->request('GET', '/');
+        self::assertResponseRedirects('/login');
     }
 }
