@@ -19,6 +19,7 @@ use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Profiler\Profile;
+use Symfony\Component\Translation\DataCollector\TranslationDataCollector;
 use Symfony\UX\LiveComponent\Test\InteractsWithLiveComponents;
 use Symfony\UX\LiveComponent\Test\TestLiveComponent;
 
@@ -68,7 +69,10 @@ final class CurrencyConverterTest extends WebTestCase
         self::assertSelectorExists('select[data-model="on(change)|sourceCurrency"] option[value="EUR"][selected]');
         self::assertSelectorExists('label[for="converter-amount"]');
         self::assertSelectorExists('label[for="converter-source"]');
-        self::assertSelectorExists('.grid.sm\:grid-cols-2');
+        self::assertSelectorExists('label[for="converter-target"]');
+        self::assertSelectorTextSame('#converter-target option[value=""][selected]', 'All currencies');
+        self::assertSelectorExists('button[data-live-action-param="swapCurrencies"][disabled]');
+        self::assertSelectorNotExists('#converter-result');
         self::assertSelectorExists('[role="status"] [data-loading="removeAttribute(hidden)"][hidden]');
         self::assertSelectorExists('[data-controller~="converter-request"][data-action~="live:connect->converter-request#attach"]');
         self::assertSelectorNotExists('option[value="QQQ"]');
@@ -85,6 +89,25 @@ final class CurrencyConverterTest extends WebTestCase
         self::assertResponseStatusCodeSame(Response::HTTP_NO_CONTENT);
         self::assertResponseHeaderSame('X-Live-Redirect', '1');
         self::assertResponseHeaderSame('Location', 'http://localhost/login');
+    }
+
+    public function testEnglishCatalogueCoversResultsAndCurrencyPrecisionErrors(): void
+    {
+        $this->addRates();
+        $this->client->loginUser($this->user);
+        $this->client->enableProfiler();
+        $this->client->request('GET', '/');
+        self::assertResponseIsSuccessful();
+        $this->assertNoMissingTranslations();
+
+        $this->updateConverter('targetCurrency', 'USD');
+        self::assertSelectorTextContains('#converter-result', '2.00 USD');
+        $this->assertNoMissingTranslations();
+        $this->assertConversionQueryCount(1);
+
+        $this->updateConverter('amount', '1.001');
+        self::assertSelectorTextSame('#converter-amount-error', 'The amount must have at most 2 fraction digits for EUR.');
+        $this->assertNoMissingTranslations();
     }
 
     public function testReactiveConversionUsesOneCatalogueQueryAndOneRateQueryPerRequest(): void
@@ -122,7 +145,7 @@ final class CurrencyConverterTest extends WebTestCase
     {
         $this->addRates();
         $live = $this->liveConverter();
-        $table = $live->render()->crawler()->filter('.overflow-x-auto[role="region"][tabindex="0"] > table.table.table-zebra');
+        $table = $live->render()->crawler()->filter('.overflow-auto[role="region"][tabindex="0"] > table.table.table-zebra.table-pin-rows');
         $this->assertSame('Conversion results', $table->filter('caption')->text());
         $this->assertCount(3, $table->filter('tbody tr'));
 
@@ -150,6 +173,85 @@ final class CurrencyConverterTest extends WebTestCase
         $this->assertSame('1 USD = 0.5 EUR', $rows->filter('td')->eq(1)->text());
     }
 
+    public function testTargetSelectionAndSwapKeepTheAmountAndAllResults(): void
+    {
+        $this->addRates();
+        $live = $this->liveConverter();
+        $live->set('amount', '3.50');
+        self::assertSelectorCount(4, '#converter-target option');
+        self::assertSelectorNotExists('#converter-target option[value="EUR"], #converter-target option[value="AUD"]');
+
+        $render = $live->set('targetCurrency', 'USD')->render();
+        $this->assertSame(['sourceCode' => 'EUR', 'targetCode' => 'USD'], $live->getEmittedEvent($render, 'currencyPairSelected')['data'] ?? null);
+        self::assertSelectorTextContains('#converter-result', '7.00 USD');
+        self::assertSelectorTextContains('#converter-result', '1 EUR = 2 USD');
+        self::assertSelectorCount(3, 'tbody tr');
+        self::assertSelectorExists('button[data-live-action-param="swapCurrencies"]:not([disabled])');
+        self::assertSelectorExists('button[data-live-target-code-param="USD"][aria-current="true"]');
+
+        $render = $live->call('swapCurrencies')->render();
+        $this->assertSame(['sourceCode' => 'USD', 'targetCode' => 'EUR'], $live->getEmittedEvent($render, 'currencyPairSelected')['data'] ?? null);
+        self::assertSelectorExists('#converter-amount[value="3.50"]');
+        self::assertSelectorExists('#converter-source option[value="USD"][selected]');
+        self::assertSelectorExists('#converter-target option[value="EUR"][selected]');
+        self::assertSelectorTextContains('#converter-result', '1.75 EUR');
+        self::assertSelectorTextContains('#converter-result', '1 USD = 0.5 EUR');
+        self::assertSelectorCount(1, 'tbody tr');
+
+        $render = $live->set('amount', '5')->render();
+        $this->assertSame([], $live->getEmittedEvents($render));
+        self::assertSelectorTextContains('#converter-result', '2.50 EUR');
+        $render = $live->set('targetCurrency', '')->render();
+        $this->assertNotNull($live->getEmittedEvent($render, 'currencySourceChanged'));
+        self::assertSelectorNotExists('#converter-result');
+        self::assertSelectorExists('button[data-live-action-param="swapCurrencies"][disabled]');
+        self::assertSelectorCount(1, 'tbody tr');
+    }
+
+    public function testChangingBothCurrenciesTogetherUsesTheSubmittedTarget(): void
+    {
+        $this->addRates();
+        $live = $this->liveConverter();
+        $render = $live->submitForm(['sourceCurrency' => 'USD', 'targetCurrency' => 'EUR'])->render();
+
+        self::assertSelectorExists('#converter-target option[value="EUR"][selected]');
+        self::assertSelectorTextContains('#converter-result', '0.50 EUR');
+        $this->assertSame(['sourceCode' => 'USD', 'targetCode' => 'EUR'], $live->getEmittedEvent($render, 'currencyPairSelected')['data'] ?? null);
+        $this->assertNull($live->getEmittedEvent($render, 'currencySourceChanged'));
+    }
+
+    public function testSwapPreservesPrecisionAndUsesTheStoredReverseQuote(): void
+    {
+        self::mockTime('2026-12-19T13:00:00Z');
+        $this->addRates();
+        $live = $this->liveConverter();
+        $live->set('amount', '3.50')->set('targetCurrency', 'JPY');
+        self::assertSelectorTextContains('#converter-result', 'Stale');
+        $live->call('swapCurrencies');
+        self::assertSelectorExists('#converter-amount[value="3.50"][aria-invalid="true"]');
+        self::assertSelectorTextContains('#converter-amount-error', '0 fraction digits for JPY');
+        self::assertSelectorNotExists('#converter-result');
+        self::assertSelectorExists('#converter-target option[value="EUR"][selected]');
+        $live->set('amount', '1000');
+        self::assertSelectorTextContains('#converter-result', '6.66 EUR');
+        self::assertSelectorTextContains('#converter-result', '1 JPY = 0.00666 EUR');
+    }
+
+    public function testUnavailableTargetsCannotBeSelectedOrSwapped(): void
+    {
+        $this->addRates();
+        $live = $this->liveConverter();
+        foreach (['AUD', 'EUR', 'QQQ', 'usd', ['USD']] as $target) {
+            $render = $live->set('targetCurrency', $target)->render();
+            $this->assertNull($live->getEmittedEvent($render, 'currencyPairSelected'));
+            self::assertSelectorNotExists('#converter-result');
+            self::assertSelectorExists('#converter-target option[value=""][selected]');
+        }
+        $live->call('swapCurrencies');
+        self::assertSelectorExists('#converter-source option[value="EUR"][selected]');
+        self::assertSelectorCount(3, 'tbody tr');
+    }
+
     public function testSelectingAResultEmitsItsDirectedPairAndMarksItAsCurrent(): void
     {
         $this->addRates();
@@ -165,6 +267,8 @@ final class CurrencyConverterTest extends WebTestCase
         $this->assertSame(['sourceCode' => 'EUR', 'targetCode' => 'USD'], $live->getEmittedEvent($render, 'currencyPairSelected')['data'] ?? null);
         self::assertSelectorTextContains('button.btn-primary[data-live-target-code-param="USD"][aria-current="true"]', 'Selected for history');
         self::assertSelectorExists('button[data-live-target-code-param="USD"][aria-label="Selected for history: EUR to USD"]');
+        self::assertSelectorExists('#converter-target option[value="USD"][selected]');
+        self::assertSelectorTextContains('#converter-result', '2.00 USD');
 
         $render = $live->set('amount', '3')->render();
         $this->assertNull($live->getEmittedEvent($render, 'currencySourceChanged'));
@@ -173,6 +277,8 @@ final class CurrencyConverterTest extends WebTestCase
         $render = $live->set('sourceCurrency', 'USD')->render();
         $this->assertNotNull($live->getEmittedEvent($render, 'currencySourceChanged'));
         self::assertSelectorNotExists('button[aria-current="true"]');
+        self::assertSelectorNotExists('#converter-result');
+        self::assertSelectorExists('#converter-target option[value=""][selected]');
         $render = $live->call('selectPair', ['sourceCode' => 'USD', 'targetCode' => 'EUR'])->render();
         $this->assertSame(['sourceCode' => 'USD', 'targetCode' => 'EUR'], $live->getEmittedEvent($render, 'currencyPairSelected')['data'] ?? null);
     }
@@ -258,6 +364,7 @@ final class CurrencyConverterTest extends WebTestCase
         $this->assertSame([], $component->getValidationErrors());
         self::assertSelectorTextContains('#converter-no-currencies', 'No currencies are available yet.');
         self::assertSelectorExists('#converter-source[disabled]');
+        self::assertSelectorExists('#converter-target[disabled]');
     }
 
     public function testMissingAndStaleRatesAreIdentifiedWithoutHidingOtherResults(): void
@@ -351,6 +458,15 @@ final class CurrencyConverterTest extends WebTestCase
             'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest',
             'HTTP_X_LIVE_URL' => '/',
         ]);
+    }
+
+    private function assertNoMissingTranslations(): void
+    {
+        $profile = $this->client->getProfile();
+        $this->assertInstanceOf(Profile::class, $profile);
+        $collector = $profile->getCollector('translation');
+        $this->assertInstanceOf(TranslationDataCollector::class, $collector);
+        $this->assertSame(0, $collector->getCountMissings());
     }
 
     private function assertConversionQueryCount(int $rateQueries): void

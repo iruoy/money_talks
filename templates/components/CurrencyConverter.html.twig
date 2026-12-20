@@ -1,42 +1,79 @@
 <div {{ attributes.defaults({
+    class: 'flex flex-col',
     'data-controller': 'converter-request',
     'data-action': 'live:connect->converter-request#attach live:disconnect->converter-request#detach',
 }) }}>
+    {% set results = this.results %}
     {% set currencies = this.sourceCurrencies %}
     {% set errors = this.validationErrors %}
-    <div class="grid gap-4 sm:grid-cols-2">
-        <div class="min-w-0">
-            <twig:Label for="converter-amount">{{ 'Amount'|trans }}</twig:Label>
-            <input class="input w-full{% if errors.amount is defined %} input-error{% endif %}"
-                id="converter-amount" type="text" inputmode="decimal"
-                data-model="debounce(300)|amount" value="{{ amount }}"
-                aria-describedby="converter-amount-error"{% if errors.amount is defined %} aria-invalid="true"{% endif %}>
-            <p id="converter-amount-error" class="text-sm text-error" aria-live="polite">{{ errors.amount is defined ? errors.amount|trans }}</p>
-        </div>
-        <div class="min-w-0">
-            <twig:Label for="converter-source">{{ 'Source currency'|trans }}</twig:Label>
-            <select class="select w-full{% if errors.sourceCurrency is defined %} select-error{% endif %}"
-                id="converter-source" data-model="on(change)|sourceCurrency"
-                aria-describedby="converter-source-error"{% if errors.sourceCurrency is defined %} aria-invalid="true"{% endif %}
-                {% if currencies is empty %}disabled{% endif %}>
-                {% if sourceCurrency not in currencies|keys %}
-                    <option value="" selected disabled>{{ 'Select a currency'|trans }}</option>
-                {% endif %}
-                {% for code, name in currencies %}
-                    <option value="{{ code }}"{% if code == sourceCurrency %} selected{% endif %}>{{ code }} ({{ name }})</option>
-                {% endfor %}
-            </select>
-            <p id="converter-source-error" class="text-sm text-error" aria-live="polite">{{ errors.sourceCurrency is defined ? errors.sourceCurrency|trans }}</p>
-        </div>
-    </div>
-
-    <div role="status">
-        <p class="mt-4 flex items-center gap-2 text-sm" data-loading="removeAttribute(hidden)"
-            data-converter-request-target="loading" hidden>
-            <span class="loading loading-spinner loading-sm motion-reduce:hidden" aria-hidden="true"></span>
-            {{ 'Updating converter…'|trans }}
-        </p>
-    </div>
+    {% set selectedResult = results[targetCurrency] ?? null %}
+    {% set staleTargets = this.staleTargetCodes %}
+    <twig:Card>
+        <twig:Card:Body class="relative">
+            <div class="grid items-start gap-4 md:grid-cols-3">
+                <div class="grid min-w-0 content-start gap-1.5">
+                    <twig:Label for="converter-amount">{{ 'Amount'|trans }}</twig:Label>
+                    <input class="input w-full tabular-nums{{ errors.amount is defined ? ' input-error' }}"
+                        id="converter-amount" type="text" inputmode="decimal"
+                        data-model="debounce(300)|amount" value="{{ amount }}"
+                        aria-describedby="converter-amount-error"{% if errors.amount is defined %} aria-invalid="true"{% endif %}>
+                    <p id="converter-amount-error" class="text-sm text-error empty:hidden" aria-live="polite">{{ errors.amount ?? '' }}</p>
+                </div>
+                <div class="grid min-w-0 gap-3 sm:flex sm:items-end md:col-span-2">
+                    <div class="grid min-w-0 gap-1.5 sm:flex-1">
+                        <twig:Label for="converter-source">{{ 'From'|trans }}</twig:Label>
+                        <select class="select w-full{{ errors.sourceCurrency is defined ? ' select-error' }}"
+                            id="converter-source" data-model="on(change)|sourceCurrency"
+                            aria-describedby="converter-source-error"{% if errors.sourceCurrency is defined %} aria-invalid="true"{% endif %}
+                            {% if currencies is empty %}disabled{% endif %}>
+                            {% if sourceCurrency not in currencies|keys %}
+                                <option value="" selected disabled>{{ 'Select a currency'|trans }}</option>
+                            {% endif %}
+                            {% for code, name in currencies %}
+                                <option value="{{ code }}"{% if code == sourceCurrency %} selected{% endif %}>{{ code }} ({{ name }})</option>
+                            {% endfor %}
+                        </select>
+                        <p id="converter-source-error" class="text-sm text-error empty:hidden" aria-live="polite">{{ errors.sourceCurrency is defined ? errors.sourceCurrency|trans }}</p>
+                    </div>
+                    <twig:Button shape="square" class="justify-self-center" :title="'Swap currencies'|trans" :aria-label="'Swap currencies'|trans"
+                        data-action="live#action" data-live-action-param="swapCurrencies" :disabled="targetCurrency == ''">
+                        {{ ux_icon('exchange', {class: 'size-5 max-sm:rotate-90', fill: 'none', 'aria-hidden': 'true'}) }}
+                    </twig:Button>
+                    <div class="grid min-w-0 gap-1.5 sm:flex-1">
+                        <twig:Label for="converter-target">{{ 'To'|trans }}</twig:Label>
+                        <select class="select w-full" id="converter-target" data-model="on(change)|targetCurrency"
+                            {% if results is empty and targetCurrency == '' %}disabled{% endif %}>
+                            <option value=""{% if targetCurrency == '' %} selected{% endif %}>{{ 'All currencies'|trans }}</option>
+                            {% for code, name in currencies %}
+                                {% if results[code] is defined or targetCurrency == code %}
+                                    <option value="{{ code }}"{% if targetCurrency == code %} selected{% endif %}>{{ code }} ({{ name }})</option>
+                                {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+            </div>
+            <div role="status" class="empty:hidden">
+                {%- if selectedResult %}
+                    <div id="converter-result" class="flex flex-wrap items-center justify-between gap-3 border-t border-base-300 pt-4 tabular-nums wrap-anywhere">
+                        <p class="text-lg">{{ amount }} {{ sourceCurrency }} = <strong class="text-2xl">{{ selectedResult.amount.amount }} {{ targetCurrency }}</strong></p>
+                        <div class="flex flex-wrap items-center gap-2 text-sm text-base-content/75">
+                            {{ '1 %source% = %rate% %target%'|trans({'%source%': sourceCurrency, '%rate%': selectedResult.quote.rate, '%target%': targetCurrency}) }}
+                            {% if targetCurrency in staleTargets %}
+                                <span class="badge badge-sm badge-warning">{{ 'Stale'|trans }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                {% endif -%}
+            </div>
+            <div role="status" class="absolute top-4 right-4 sm:top-6 sm:right-6">
+                <span data-loading="removeAttribute(hidden)" data-converter-request-target="loading" hidden>
+                    <span class="loading loading-spinner loading-sm text-primary" aria-hidden="true"></span>
+                    <span class="sr-only">{{ 'Updating converter…'|trans }}</span>
+                </span>
+            </div>
+        </twig:Card:Body>
+    </twig:Card>
 
     <div role="alert">
         <p class="mt-4 text-sm text-error" data-converter-request-target="error" hidden>
@@ -45,7 +82,6 @@
         </p>
     </div>
 
-    {% set results = this.results %}
     <div role="status">
         {% if this.rateDataFailed %}
             <p id="converter-data-error" class="mt-4 text-sm text-error">{{ 'Exchange rate data could not be loaded.'|trans }}</p>
@@ -63,6 +99,10 @@
         {% endif %}
     {% endif %}
 
+    <div class="mt-5{{ targetCurrency == '' ? ' order-last' }}">
+        <twig:ExchangeRateHistory/>
+    </div>
+
     {% if results is not empty %}
         {% set missingTargets = this.missingTargetCodes %}
         {% if missingTargets is not empty %}
@@ -71,41 +111,39 @@
                 <p class="text-sm">{{ missingTargets|join(', ') }}</p>
             </details>
         {% endif %}
-        {% set staleTargets = this.staleTargetCodes %}
         {% if staleTargets is not empty %}
             <p class="mt-4 text-sm">{{ 'Rates marked stale were published more than 48 hours ago.'|trans }}</p>
         {% endif %}
-        <div class="mt-6 min-w-0">
-            <twig:Table :caption="'Conversion results'|trans" :zebra="true" size="sm">
+        <twig:Card class="mt-5">
+            <twig:Table :caption="'Conversion results'|trans" class="table-stack" :zebra="true" :pinRows="true" size="sm">
                 <thead>
                     <tr>
                         <th scope="col">{{ 'Target currency'|trans }}</th>
                         <th scope="col" class="text-right">{{ 'Converted amount'|trans }}</th>
                         <th scope="col">{{ 'Exchange rate'|trans }}</th>
                         <th scope="col">{{ 'Published at'|trans }}</th>
-                        <th scope="col">{{ 'Rate history'|trans }}</th>
+                        <th scope="col" class="text-right">{{ 'Rate history'|trans }}</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for code, result in results %}
                         {% set quote = result.quote %}
-                        {% set selected = selectedTargetCode == code %}
+                        {% set selected = targetCurrency == code %}
                         <tr>
-                            <th scope="row">{{ code }} ({{ currencies[code] }})</th>
-                            <td class="text-right tabular-nums">{{ result.amount.amount }}</td>
-                            <td class="whitespace-nowrap tabular-nums">
+                            <th scope="row">{{ code }} <span class="font-normal text-base-content/70">({{ currencies[code] }})</span></th>
+                            <td data-label="{{ 'Converted amount'|trans }}" class="text-right font-semibold tabular-nums">{{ result.amount.amount }}</td>
+                            <td data-label="{{ 'Exchange rate'|trans }}" class="tabular-nums lg:whitespace-nowrap">
                                 {{ '1 %source% = %rate% %target%'|trans({'%source%': quote.sourceCode, '%rate%': quote.rate, '%target%': code}) }}
                             </td>
-                            <td class="whitespace-nowrap">
+                            <td data-label="{{ 'Published at'|trans }}" class="text-base-content/75 lg:whitespace-nowrap">
                                 <time datetime="{{ quote.publishedAt|date('c', 'UTC') }}">{{ quote.publishedAt|date('Y-m-d H:i:s T', 'UTC') }}</time>
                                 {% if code in staleTargets %}
                                     <span class="badge badge-sm badge-warning">{{ 'Stale'|trans }}</span>
                                 {% endif %}
                             </td>
-                            <td>
+                            <td class="text-right">
                                 <twig:Button
-                                    size="sm"
-                                    :color="selected ? 'primary' : 'default'"
+                                    size="sm" :color="selected ? 'primary' : 'default'"
                                     data-action="live#action"
                                     data-live-action-param="selectPair"
                                     :data-live-source-code-param="quote.sourceCode"
@@ -118,6 +156,6 @@
                     {% endfor %}
                 </tbody>
             </twig:Table>
-        </div>
+        </twig:Card>
     {% endif %}
 </div>

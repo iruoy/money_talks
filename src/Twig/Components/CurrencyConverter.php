@@ -31,16 +31,19 @@ final class CurrencyConverter
     #[LiveProp(writable: true, hydrateWith: 'hydrateText')]
     public string $amount = '1';
 
-    #[LiveProp(writable: true, hydrateWith: 'hydrateText', onUpdated: 'resetSelectionForNewSource')]
+    #[LiveProp(writable: true, hydrateWith: 'hydrateText', onUpdated: 'onSourceUpdated')]
     public string $sourceCurrency = '';
 
-    #[LiveProp]
-    public ?string $selectedTargetCode = null;
+    #[LiveProp(writable: true, hydrateWith: 'hydrateText', onUpdated: 'onTargetUpdated')]
+    public string $targetCurrency = '';
+
+    private bool $sourceChanged = false;
+    private bool $targetUpdated = false;
 
     /** @var array<string, string>|null */
     private ?array $sourceCurrencies = null;
-    /** @var array<string, ConversionResult> */
-    private array $results = [];
+    /** @var array<string, ConversionResult>|null */
+    private ?array $results = null;
     /** @var array<string, string> */
     private array $validationErrors = [];
     private bool $rateDataFailed = false;
@@ -56,13 +59,13 @@ final class CurrencyConverter
     #[PostMount]
     public function initialize(): void
     {
-        $this->convert(useDefaultSource: true);
+        $this->results = $this->convert(useDefaultSource: true);
     }
 
-    #[PostHydrate]
-    public function convert(bool $useDefaultSource = false): void
+    /** @return array<string, ConversionResult> */
+    private function convert(bool $useDefaultSource = false): array
     {
-        $this->results = $this->validationErrors = [];
+        $this->validationErrors = [];
         $this->rateDataFailed = false;
 
         try {
@@ -76,36 +79,70 @@ final class CurrencyConverter
                     $this->validationErrors['sourceCurrency'] = 'Select a supported source currency.';
                 }
 
-                return;
+                return [];
             }
 
-            $this->results = $this->converter->convert($this->amount, $this->sourceCurrency);
+            return $this->converter->convert($this->amount, $this->sourceCurrency);
         } catch (\InvalidArgumentException $exception) {
             $this->validationErrors['amount'] = $exception->getMessage();
         } catch (DatabaseException $exception) {
             $this->rateDataFailed = true;
             $this->logger->error('Could not load currency converter data.', ['exception' => $exception]);
         }
+
+        return [];
     }
 
-    public function resetSelectionForNewSource(string $previousSource): void
+    public function onSourceUpdated(string $previousSource): void
     {
-        if ($previousSource !== $this->sourceCurrency) {
-            $this->selectedTargetCode = null;
-            $this->emit('currencySourceChanged', componentName: 'ExchangeRateHistory');
+        $this->sourceChanged = $previousSource !== $this->sourceCurrency;
+    }
+
+    public function onTargetUpdated(): void
+    {
+        $this->targetUpdated = true;
+    }
+
+    #[PostHydrate]
+    public function updateSelection(): void
+    {
+        if ($this->targetUpdated && isset($this->getResults()[$this->targetCurrency])) {
+            $this->showHistory();
+        } elseif ($this->sourceChanged || $this->targetUpdated) {
+            $this->clearTarget();
         }
     }
 
     #[LiveAction]
     public function selectPair(#[LiveArg] mixed $sourceCode = null, #[LiveArg] mixed $targetCode = null): void
     {
-        if ($sourceCode !== $this->sourceCurrency || !\is_string($targetCode) || !isset($this->results[$targetCode])) {
+        if ($sourceCode === $this->sourceCurrency && \is_string($targetCode) && isset($this->getResults()[$targetCode])) {
+            $this->targetCurrency = $targetCode;
+            $this->showHistory();
+        }
+    }
+
+    #[LiveAction]
+    public function swapCurrencies(): void
+    {
+        if ('' === $this->targetCurrency) {
             return;
         }
 
-        $quote = $this->results[$targetCode]->quote;
-        $this->selectedTargetCode = $quote->targetCode;
-        $this->emit('currencyPairSelected', ['sourceCode' => $quote->sourceCode, 'targetCode' => $quote->targetCode]);
+        [$this->sourceCurrency, $this->targetCurrency] = [$this->targetCurrency, $this->sourceCurrency];
+        $this->results = null;
+        $this->showHistory();
+    }
+
+    private function showHistory(): void
+    {
+        $this->emit('currencyPairSelected', ['sourceCode' => $this->sourceCurrency, 'targetCode' => $this->targetCurrency]);
+    }
+
+    private function clearTarget(): void
+    {
+        $this->targetCurrency = '';
+        $this->emit('currencySourceChanged', componentName: 'ExchangeRateHistory');
     }
 
     /** @return array<string, string> Currency names indexed by code. */
@@ -131,7 +168,7 @@ final class CurrencyConverter
     /** @return array<string, ConversionResult> */
     public function getResults(): array
     {
-        return $this->results;
+        return $this->results ??= $this->convert();
     }
 
     /** @return array<string, string> */
@@ -148,7 +185,7 @@ final class CurrencyConverter
     /** @return list<string> */
     public function getMissingTargetCodes(): array
     {
-        return array_keys(array_diff_key($this->getSourceCurrencies(), $this->results, [$this->sourceCurrency => true]));
+        return array_keys(array_diff_key($this->getSourceCurrencies(), $this->getResults(), [$this->sourceCurrency => true]));
     }
 
     /** @return list<string> */
@@ -157,7 +194,7 @@ final class CurrencyConverter
         // The feed publishes daily. Allow one extra day before marking a rate stale.
         $cutoff = $this->clock->now()->sub(new \DateInterval('PT48H'));
 
-        return array_keys(array_filter($this->results, static fn (ConversionResult $result): bool => $result->quote->publishedAt < $cutoff));
+        return array_keys(array_filter($this->getResults(), static fn (ConversionResult $result): bool => $result->quote->publishedAt < $cutoff));
     }
 
     public function hydrateText(mixed $value): string

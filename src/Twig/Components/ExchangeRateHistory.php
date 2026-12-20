@@ -85,13 +85,6 @@ class ExchangeRateHistory
         $this->resetQuotes();
     }
 
-    #[LiveAction]
-    public function switchDirection(): void
-    {
-        [$this->sourceCode, $this->targetCode] = [$this->targetCode, $this->sourceCode];
-        $this->resetQuotes();
-    }
-
     /** @return list<ExchangeRateQuote> */
     public function getQuotes(): array
     {
@@ -154,7 +147,7 @@ class ExchangeRateHistory
             ]);
     }
 
-    private function resetQuotes(): void
+    protected function resetQuotes(): void
     {
         $this->quotes = null;
         $this->rateDataFailed = false;

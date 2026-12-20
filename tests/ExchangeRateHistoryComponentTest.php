@@ -95,6 +95,7 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
         $live->emit('currencyPairSelected', ['sourceCode' => 'EUR', 'targetCode' => 'USD']);
         self::assertResponseIsSuccessful();
         self::assertSelectorTextSame('[data-live-name-value="ExchangeRateHistory"] p[role="status"]', 'EUR to USD');
+        self::assertSelectorNotExists('[data-live-action-param="switchDirection"]');
         self::assertSelectorTextSame('button[aria-pressed="true"]', '30 days');
         $component = $this->component($live);
         $this->assertSame('30', $component->period);
@@ -126,7 +127,7 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
     {
         $live = $this->liveHistory();
         $live->emit('currencyPairSelected', ['sourceCode' => 'EUR', 'targetCode' => 'USD']);
-        $live->call('selectPeriod', ['period' => '90'])->call('switchDirection');
+        $live->call('selectPeriod', ['period' => '90'])->emit('currencyPairSelected', ['sourceCode' => 'USD', 'targetCode' => 'EUR']);
         self::assertResponseIsSuccessful();
         self::assertSelectorTextContains('[data-live-name-value="ExchangeRateHistory"]', 'USD to EUR');
         $component = $this->component($live);
@@ -152,7 +153,7 @@ final class ExchangeRateHistoryComponentTest extends WebTestCase
         $live->call('selectPeriod', ['period' => '7']);
         $this->assertChart('USD per 1 EUR', ['2026-12-17'], ['2']);
 
-        $live->call('switchDirection');
+        $live->emit('currencyPairSelected', ['sourceCode' => 'USD', 'targetCode' => 'EUR']);
         $this->assertChart('EUR per 1 USD', ['2026-12-17'], ['0.5']);
 
         $live->call('selectPeriod', ['period' => 'all']);
