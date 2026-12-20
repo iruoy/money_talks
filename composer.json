@@ -116,6 +116,33 @@
         "symfony/polyfill-php84": "*"
     },
     "scripts": {
+        "setup": [
+            "symfony console debug:container --parameter=kernel.environment --format=json @additional_args | grep -Eq '\"kernel\\.environment\": \"(dev|test)\"' || { echo 'Setup requires APP_ENV=dev or test.' >&2; exit 1; }",
+            "symfony console help doctrine:fixtures:load --quiet",
+            "symfony console doctrine:database:drop --if-exists --force",
+            "symfony console doctrine:database:create",
+            "symfony console doctrine:migrations:migrate --no-interaction",
+            "symfony console doctrine:fixtures:load --no-interaction",
+            "symfony console tailwind:build"
+        ],
+        "serve": [
+            "Composer\\Config::disableProcessTimeout",
+            "symfony serve"
+        ],
+        "stop": "symfony server:stop",
+        "test": "symfony php bin/phpunit",
+        "check": [
+            "@phpstan",
+            "@rector",
+            "@php-cs-fixer-check"
+        ],
+        "phpstan": "symfony php vendor/bin/phpstan analyse",
+        "rector": "symfony php vendor/bin/rector process --dry-run",
+        "php-cs-fixer-check": "symfony php vendor/bin/php-cs-fixer check --diff",
+        "fix": [
+            "symfony php vendor/bin/rector process",
+            "symfony php vendor/bin/php-cs-fixer fix"
+        ],
         "auto-scripts": {
             "cache:clear": "symfony-cmd",
             "assets:install %PUBLIC_DIR%": "symfony-cmd",
