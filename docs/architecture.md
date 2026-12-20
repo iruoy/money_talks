@@ -1,136 +1,173 @@
 # Architecture and trade-offs
 
-Money Talks is a Symfony application backed by PostgreSQL. Twig and Symfony UX
-Live Components render the converter and history view. Choosing a target or
-selecting a result opens the history for that pair. Swapping currencies keeps
-the entered amount and uses the stored reverse quote. Both views query stored quotes, so
-using the application does not depend on FloatRates responding at request time.
-See [operations](operations.md) for synchronization and deployment commands.
+[Run the app](../README.md#first-run) · [Try the API](guide.md#read-only-api) · [Run the tests](operations.md#tests-and-quality-checks) · [Development time](#development-time)
 
-## Synchronization
+A conversion reads from PostgreSQL. Only an import contacts FloatRates.
+This keeps a slow feed out of the request path and lets users work during
+an outage. The cost is that a working converter can show old rates. Each
+result shows when FloatRates published its quote.
 
-[FloatRates](https://www.floatrates.com/json-feeds.html) updates its free
-JSON feeds every 12 hours. The scheduler uses the same interval to avoid
-repeatedly downloading unchanged quotes. The worker counts from startup.
-If it checks just before publication, it picks up the new rates nearly
-12 hours later. The worker does not replay missed runs.
+## From input to result
 
-The manual command and the Symfony Scheduler worker call the same synchronizer.
-Both try to take the same nonblocking lock before contacting FloatRates. The
-default file lock coordinates runs on one host. Deployments that run the
-command on multiple hosts need a shared non-expiring lock store.
+1. The [converter](../src/Twig/Components/CurrencyConverter.php) sends the amount
+   and currency selection to the server through Symfony UX Live Components.
+   Twig renders the updated values. This keeps validation and rounding in PHP
+   at the cost of a server request when the input changes.
+2. The [amount validator](../src/Conversion/MonetaryAmountValidator.php) checks
+   the source currency's precision. The [rate repository](../src/Repository/ExchangeRateRepository.php)
+   reads the latest quote for each pair in one query. A missing pair affects
+   only that result.
+3. The [amount converter](../src/Conversion/AmountConverter.php) applies the
+   quotes and rounds each result. The [JSON API](../src/Controller/Api/)
+   calls the same conversion code, so the two interfaces agree on the amount.
 
-Each run reads the FloatRates JSON feed index. The index includes currencies
-that FloatRates no longer quotes. The client skips source codes that Brick
-Money marks as withdrawn and requests all other feeds, including new codes
-that Brick Money does not recognize yet.
-
-The client downloads feeds in batches of up to six concurrent requests.
-Requests have time limits and do not follow redirects. Transport failures and
-selected HTTP errors get one retry, except that HTTP errors with a
-`Retry-After` header are left to a later run. A discovery failure stops the
-run. If individual downloads or observations fail, the remaining valid
-observations can still be imported.
-
-The importer groups observations by canonical pair and publication time.
-Doctrine DBAL uses PostgreSQL bulk upserts in batches of 1,000 publications.
-This avoids a database round trip per quote at the cost of PostgreSQL-specific
-SQL. The `exchange_rate` table is excluded from ORM schema comparisons, so
-changes to that table require explicit migrations.
-All database writes for a run share one transaction, so a storage failure
-rolls back the run rather than leaving a partially written batch. Repeating an
-import with identical data does not add rows or refresh retrieval times.
-
-## Pairs and directional quotes
-
-A pair contains two distinct currency codes in alphabetical order, so
-`EUR/USD` and `USD/EUR` share a pair record. Each publication stores two
-separate quotes, one for each direction. The application reads the stored
-quote for the requested direction rather than dividing by the opposite quote.
-
-When both source feeds report the same publication instant, a direction's
-direct `rate` takes precedence over the other feed's `inverseRate`. If only
-one feed reports that instant, its `inverseRate` fills the other direction.
-A later import of the same publication can replace that fallback with a direct
-quote. The importer keeps an already stored direct quote and logs conflicting
-values. Quotes from different publication times are not combined into a single
-row, even when the pair is the same.
+A target selection opens history without hiding the other results. The
+component processes source and target changes together after hydration.
+This preserves an explicit target when the browser sends both changes in one
+request. A source change alone clears the old selection.
 
 ## Monetary precision and rounding
 
-The parser preserves the rate tokens as decimal strings before decoding JSON
-can turn them into PHP floats. PostgreSQL stores the quotes as `NUMERIC`
-without a fixed scale and returns them as strings. Brick Math and Brick Money
-use decimal arithmetic for conversion.
+The [feed parser](../src/ExchangeRate/FloatRates/FloatRatesParser.php) preserves
+decimal tokens before JSON decoding can turn them into binary floating-point
+numbers. PostgreSQL stores rates as `NUMERIC` without a fixed scale. Brick Math
+and Brick Money calculate with decimals. The API returns decimal strings so
+clients can preserve the same precision.
 
-Input must be a positive decimal with no more fraction digits than the source
-currency supports. Excess input precision is rejected, not rounded. Conversion
-rounds the result once, to the target currency's default fraction digits,
-using half-even rounding. Exact ties round to the nearest even last digit
-instead of always rounding up. For example, at two decimal places `1.005`
-becomes `1.00` and `1.015` becomes `1.02`.
+A user entering `1.005` EUR gets a validation error. Rounding the input would
+change the amount they asked to convert. The result is rounded once, to the
+target currency's fraction digits. Half-even rounding avoids always rounding
+exact ties upward. At two decimal places, `1.005` becomes `1.00` and `1.015`
+becomes `1.02`.
 
-A feed may include currencies that Brick Money does
-not recognize. Their quotes can be stored, but they are not offered for
-conversion. The Chart.js plot is a visual approximation and does not feed
-back into monetary calculation.
+For example, `100.00` EUR at `1.07116605` gives `107.116605` USD, displayed
+as **107.12 USD**. Chart.js uses approximate values for plotting only.
+
+## Pairs and directional quotes
+
+[CurrencyPair](../src/Entity/CurrencyPair.php) stores EUR/USD and USD/EUR under
+one key. PHP compares the codes byte by byte. PostgreSQL uses the `C` collation
+for pair ordering so a database locale cannot change the key.
+
+A publication stores both directions. Computing the reverse by division can
+lose precision because the provider has already rounded its quotes.
+
+- For the same publication time, each source feed's `rate` takes priority.
+  If only the EUR feed arrives, its `inverseRate` supplies USD to EUR.
+- A later USD feed can replace that fallback for the same instant. If two
+  direct quotes disagree, the first stays in place and the importer logs the
+  conflict.
+- A different publication time creates a separate observation. Each pair can
+  therefore have a different latest timestamp.
+
+The [synchronizer tests](../tests/ExchangeRate/ExchangeRateSynchronizerTest.php)
+cover both arrival orders, partial feeds, retries and conflicting quotes.
+
+## Synchronization
+
+[FloatRates](https://www.floatrates.com/json-feeds.html) updates its free JSON
+feeds every 12 hours. The [scheduler](../src/Scheduler/ExchangeRateSchedule.php)
+uses the same interval to avoid repeatedly fetching unchanged quotes. It
+counts from worker startup. A check just before publication can leave the
+previous quote on screen for nearly another 12 hours.
+
+The CLI and scheduler run the import directly. The dashboard queues a job so
+the administrator can leave the page while feeds download. The default
+Doctrine transport lets the [queue](../src/ExchangeRate/PortalSynchronizationQueue.php)
+save the job and its status in one transaction. This needs a running
+[worker](operations.md#workers). Password recovery uses the same queue to keep
+mail delivery outside the web request.
+
+All imports share a [nonblocking lock](../src/ExchangeRate/LockedExchangeRateSynchronizer.php).
+A competing run stops immediately. If the dashboard worker dies after writing
+rates, Messenger may deliver the job again. The handler can mark the interrupted
+attempt as failed without repeating the import. An operator can then retry.
+
+The [client](../src/ExchangeRate/FloatRates/FloatRatesClient.php) discovers
+feeds from the index. It skips withdrawn currencies that still have links
+but accepts new codes. It limits concurrency to six downloads and retries
+transport failures and selected HTTP errors once. A `Retry-After` response
+leaves the feed for a later run.
+
+| Failure | Outcome |
+| --- | --- |
+| The feed index is unavailable | The run stops. Existing quotes remain available. |
+| A feed or individual quote is invalid | Valid observations can still be imported. The run reports the failures. |
+| A database write fails during a regular import | The transaction rolls back the currency, pair and rate changes together. The run record is separate so the failure stays visible. |
 
 ## History storage and queries
 
-The `exchange_rate` table has one row per pair and provider publication
-instant. It stores both directional quotes, flags for direct quotes, the
-publication instant and the retrieval instant. PostgreSQL stores both times
-as `TIMESTAMPTZ`, and the repository reads them in UTC. A direct-quote
-replacement updates the same publication row and sets its retrieval time to
-the new import time. The table is a history of publications, not an audit log
-of every retrieval or revision.
+Doctrine ORM handles users, IP entries, currencies, pairs and synchronization
+runs. Importing thousands of observations as individual entities would add
+work for the ORM and database. The [importer](../src/Repository/ExchangeRateImport.php)
+uses Doctrine DBAL and PostgreSQL bulk upserts in batches of 1,000 publications.
+The trade-off is PostgreSQL-specific SQL. The ORM schema comparison excludes
+`exchange_rate`, so changes to that table require explicit migrations.
 
-Conversion picks the newest publication for each pair independently, so one
-set of results can contain quotes from different publication times. History
-lists the selected pair and direction in publication order. The 7-, 30- and
-90-day views use inclusive publication-time bounds. The all-time view shows
-the stored observations up to the current time. No rows are generated for
-missing dates.
+Each observation has a pair ID, a publication timestamp and a retrieval
+timestamp. The first two identify the observation. Importing identical data
+again leaves the row and its retrieval time unchanged. This makes retries safe
+and keeps history focused on published rates.
+
+The [rate repository](../src/Repository/ExchangeRateRepository.php) uses the
+pair and publication time index to find the newest quote in either direction.
+On the admin page it selects a page of pairs before fetching their quotes.
+Symfony UX Pagination requests one extra row to decide whether to show **Next**.
+With 11,175 pairs and 90 observations per pair, a local PostgreSQL 18
+`EXPLAIN ANALYZE` at offset 9,990 showed that paging first cut quote lookups
+from 10,006 to 16. Query time fell from about 31 ms to 1 ms.
+
+## Access control
+
+The [IP allowlist](../src/EventListener/IpAllowlistListener.php) runs before
+routing, session handling and authentication. This puts sign-in, recovery,
+API calls and Live Component actions behind the same restriction. The server
+checks the list on each request so a removal takes effect even for an active
+session. The extra database read is a deliberate cost for a small allowlist.
+
+The [security rules](../config/packages/security.yaml) require an active
+administrator with a full login for both admin pages and their component
+actions. A remembered session is enough to convert money. Changing users or
+network access requires signing in again after a cookie restores the session.
+
+Two safeguards reduce the risk of locking everyone out. The
+[account manager](../src/Security/AccountManager.php) locks administrator
+rows in a fixed order so concurrent edits cannot remove the last active
+administrator. The [IP manager](../src/Security/AllowedIpManager.php)
+serializes edits and checks that the current client will still have access.
 
 ## Limitations and possible improvements
 
-- FloatRates is the only provider. The [historical import](operations.md#import-historical-rates)
-  fills gaps using daily averages from XML. The XML has lower precision than
-  the daily JSON and reports only a date. The importer records that date at
-  midnight UTC and leaves existing quotes and the latest rates unchanged.
-  The converter marks quotes published more than 48 hours ago as stale.
-- Conversion needs a stored pair. The app does not infer a rate through a
-  third currency. Any future cross-rate calculations would need explicit
-  rules for differing publication times and rounding.
-- History has no retention limit. The all-time view reads and plots every
-  stored observation for the selected pair. Measure query and chart costs as
-  history grows, then consider pagination or downsampling. If audit history is
-  needed, store revisions separately instead of changing publication records
-  in place.
+- The converter needs a stored pair and currency metadata for rounding.
+  A rate can appear in the API even if Brick Money cannot convert it.
+  Computing cross rates would require a policy for combining timestamps.
+- [Historical XML](operations.md#import-historical-rates) has lower precision
+  and only a date. It fills gaps at midnight UTC for pairs with newer quotes.
+  It cannot replace a live quote or supply a missing latest rate.
+- History has no retention limit. The all-time chart reads every stored
+  observation for the pair. Longer histories may need downsampling for display.
 
 ## Development time
 
-Four local Codex sessions recorded about **3 hours 49 minutes** of activity
-in this repository from 18 to 20 December 2026, through commit `8a0811f`.
-The logs cannot establish personal working time or how long the AI system
-spent implementing each issue.
-
-The durations of 119 Codex turns added up to 9 hours 35 minutes.
-I excluded two gaps with no recorded events (1 hour 56 minutes and
-3 hours 50 minutes) and counted the automated review once.
-I grouped each request by its main purpose and rounded the totals to the
-nearest minute.
+Local Codex logs show about **3 hours 49 minutes** in this repository from
+18 to 20 December 2026, through commit `8a0811f`. This measures recorded
+activity. The logs cannot establish my personal working time or the runtime
+of the AI system that implemented each issue.
 
 | Time | Work |
 | ---: | --- |
-| 40 min | Tried Docker and FrankenPHP, checked ports and TLS certificates, then simplified local hosting with Symfony CLI and PostgreSQL. |
-| 35 min | Reviewed the assignment, decided how to store currency pairs and preserve precision, and wrote GitHub issues for the converter, API and admin portal. |
-| 25 min | Diagnosed the database and IP access problems, added login fixtures and the CSS build, and tested the setup instructions in a fresh checkout. |
-| 17 min | Updated dependencies, configured PHPStan, Rector and PHP CS Fixer, and organized the changes into commits. |
-| 12 min | Moved Make targets to Composer scripts, updated the guides, checked the time estimates and split the changes into commits. |
-| 19 min | Skipped withdrawn currencies in daily feeds, added historical imports and investigated long runs. |
-| 8 min | Checked English translations across the application and removed duplicate translation of form errors. |
+| 40 min | Tried Docker and FrankenPHP, checked ports and TLS, then configured Symfony CLI and PostgreSQL. |
+| 35 min | Reviewed the assignment, designed currency storage and precision rules, and wrote GitHub issues. |
+| 25 min | Diagnosed database and IP access problems, added fixtures and CSS builds, and tested a fresh checkout. |
+| 17 min | Updated dependencies and configured PHPStan, Rector and PHP CS Fixer. |
+| 12 min | Moved Make targets to Composer, wrote setup instructions, checked the time estimate and organized commits. |
+| 19 min | Handled withdrawn currencies, added historical imports and investigated long runs. |
+| 8 min | Checked English translations and removed duplicate translation of form errors. |
 | 5 min | Removed account and IP commands already covered by the admin portal. |
-| 28 min | Updated responsive layouts, added Symfony UX Pagination and stabilized the admin tables during page changes. |
-| 11 min | Added a target currency selector and a swap button to the converter. |
-| 29 min | Reviewed the changes, fixed five findings, tested imports under Czech collation and measured quote lookups on later pages. |
+| 28 min | Updated responsive layouts, added Symfony UX Pagination and stabilized admin tables. |
+| 11 min | Added target selection and currency swapping. |
+| 29 min | Reviewed the changes, fixed five findings, tested Czech collation and measured query performance. |
+
+Across four sessions, 119 turns totaled 9 hours 35 minutes. I excluded two
+gaps without events (1 hour 56 minutes and 3 hours 50 minutes), counted the
+automated review once and rounded each category to the nearest minute.

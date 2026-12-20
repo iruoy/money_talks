@@ -125,11 +125,6 @@
             "symfony console doctrine:fixtures:load --no-interaction",
             "symfony console tailwind:build"
         ],
-        "serve": [
-            "Composer\\Config::disableProcessTimeout",
-            "symfony serve"
-        ],
-        "stop": "symfony server:stop",
         "test": "symfony php bin/phpunit",
         "check": [
             "@phpstan",
