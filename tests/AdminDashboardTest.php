@@ -9,15 +9,23 @@ use App\Entity\Currency;
 use App\Entity\CurrencyPair;
 use App\Entity\SynchronizationRun;
 use App\Entity\User;
+use App\ExchangeRate\FloatRates\FloatRatesClient;
 use App\ExchangeRate\SyncFailure;
 use App\ExchangeRate\SyncResult;
 use App\ExchangeRate\SyncTrigger;
+use App\Message\SynchronizeExchangeRates;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\DomCrawler\Crawler;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Messenger\Event\SendMessageToTransportsEvent;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\UX\LiveComponent\Test\InteractsWithLiveComponents;
 
 final class AdminDashboardTest extends WebTestCase
@@ -68,11 +76,120 @@ final class AdminDashboardTest extends WebTestCase
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
         $this->client->request('GET', '/_components/Admin%3ADashboard');
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->client->request('POST', '/_components/Admin%3ADashboard/synchronize');
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        self::assertQueuedMessageCount(0, 'async');
 
         $this->client->loginUser($this->admin);
         $this->client->request('GET', '/');
         self::assertResponseIsSuccessful();
         self::assertSelectorTextSame('header a[href="/admin"]', 'Administration');
+    }
+
+    public function testPortalQueuesOnceAndRefreshesWhenTheWorkerFinishes(): void
+    {
+        $http = new MockHttpClient([
+            function (): MockResponse {
+                $this->assertSame('running', $this->connection->fetchOne('SELECT status FROM synchronization_run'));
+
+                return new MockResponse('<a href="/daily/usd.json">USD</a>');
+            },
+            new MockResponse('{"eur":{"code":"EUR","name":"Euro","rate":0.9,"inverseRate":1.11,"date":"Sat, 19 Dec 2026 10:00:00 GMT"}}'),
+        ]);
+        self::getContainer()->set(FloatRatesClient::class, new FloatRatesClient($http, 'https://rates.example'));
+        $live = $this->createLiveComponent('Admin:Dashboard', client: $this->client)->actingAs($this->admin);
+        $this->assertCount(0, $live->render()->crawler()->filter('[data-poll]'));
+        $page = $live->call('synchronize')->render()->crawler();
+        $this->assertStringContainsString('Synchronization queued.', $page->text());
+        $this->assertCount(1, $page->filter('[data-poll] button[data-live-action-param="synchronize"][disabled]'));
+        $live->call('synchronize');
+        self::assertQueuedMessageCount(1, 'async', SynchronizeExchangeRates::class);
+        $this->assertSame(0, $http->getRequestsCount());
+
+        $message = self::getQueuedMessages('async')[0]->getMessage();
+        $this->assertSame(1, self::consumeQueuedMessages('async'));
+        self::getContainer()->get(MessageBusInterface::class)->dispatch($message);
+        $this->assertSame(2, $http->getRequestsCount());
+        $this->assertSame([['portal', 'successful', 1]], $this->connection->fetchAllNumeric('SELECT trigger, status, imported FROM synchronization_run'));
+        $page = $live->refresh()->render()->crawler();
+        $this->assertCount(0, $page->filter('[data-poll]'));
+        $this->assertStringContainsString('Synchronization completed.', $page->text());
+        $this->assertCount(2, $page->filter('time'));
+        $this->assertSame('1', $page->filter('dd .stat-value')->last()->text());
+    }
+
+    public function testDispatchFailureRollsBackThePendingRun(): void
+    {
+        self::getContainer()->get('event_dispatcher')->addListener(SendMessageToTransportsEvent::class, static function (): never {
+            throw new \RuntimeException('Transport unavailable');
+        });
+        $live = $this->createLiveComponent('Admin:Dashboard', client: $this->client)->actingAs($this->admin);
+        $page = $live->call('synchronize')->render()->crawler();
+        $this->assertStringContainsString('Synchronization could not be queued.', $page->text());
+        $this->assertCount(0, $page->filter('[data-poll]'));
+        self::assertQueuedMessageCount(0, 'async');
+        $this->assertSame(0, $this->connection->fetchOne('SELECT COUNT(*) FROM synchronization_run'));
+    }
+
+    public function testDashboardPollsDuringAScheduledRunInsteadOfQueuingAnother(): void
+    {
+        $run = new SynchronizationRun(SyncTrigger::Scheduled, new \DateTimeImmutable());
+        $this->manager->persist($run);
+        $this->manager->flush();
+        $live = $this->createLiveComponent('Admin:Dashboard', client: $this->client)->actingAs($this->admin);
+        $page = $live->render()->crawler();
+        $this->assertStringContainsString('Synchronization running.', $page->text());
+        $this->assertCount(1, $page->filter('[data-poll] button[data-live-action-param="synchronize"][disabled]'));
+        $live->call('synchronize');
+        self::assertQueuedMessageCount(0, 'async');
+    }
+
+    public function testContentionBeforeAndAfterQueueingDoesNotStartImports(): void
+    {
+        $http = new MockHttpClient();
+        self::getContainer()->set(FloatRatesClient::class, new FloatRatesClient($http, 'https://rates.example'));
+        $lock = self::getContainer()->get(LockFactory::class)->createLock('app:exchange-rates:update');
+        $this->assertTrue($lock->acquire());
+        $live = $this->createLiveComponent('Admin:Dashboard', client: $this->client)->actingAs($this->admin);
+        $page = $live->call('synchronize')->render()->crawler();
+        $this->assertStringContainsString('already queued or running', $page->text());
+        self::assertQueuedMessageCount(0, 'async');
+        $lock->release();
+        $live->call('synchronize');
+        $this->assertTrue($lock->acquire());
+        try {
+            self::consumeQueuedMessages('async');
+            self::fail('Expected contention to reach Messenger.');
+        } catch (HandlerFailedException) {
+            $this->assertSame(0, $http->getRequestsCount());
+        } finally {
+            $lock->release();
+        }
+        $page = $live->refresh()->render()->crawler();
+        $this->assertCount(0, $page->filter('[data-poll]'));
+        $this->assertStringContainsString(SyncFailure::Busy->value, $page->text());
+    }
+
+    public function testWorkerFailureStopsPollingAndDoesNotRetryTheImport(): void
+    {
+        $calls = 0;
+        $http = new MockHttpClient(static function () use (&$calls): never {
+            ++$calls;
+            throw new \RuntimeException('Unexpected failure');
+        });
+        self::getContainer()->set(FloatRatesClient::class, new FloatRatesClient($http, 'https://rates.example'));
+        $live = $this->createLiveComponent('Admin:Dashboard', client: $this->client)->actingAs($this->admin);
+        $live->call('synchronize');
+        try {
+            self::consumeQueuedMessages('async');
+            self::fail('Expected failure to reach Messenger.');
+        } catch (HandlerFailedException) {
+            $this->assertSame(1, $calls);
+        }
+        $page = $live->refresh()->render()->crawler();
+        $this->assertCount(0, $page->filter('[data-poll]'));
+        $this->assertStringContainsString(SyncFailure::Unexpected->value, $page->text());
+        $this->assertCount(1, $page->filter('button[data-live-action-param="synchronize"]:not([disabled])'));
     }
 
     public function testAdminPagesShareNavigationAndMarkTheCurrentPage(): void

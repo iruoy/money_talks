@@ -1,6 +1,7 @@
-<div {{ attributes.defaults({class: 'space-y-6'}) }}>
+{% set summary = this.synchronizationSummary %}
+{% set pending = summary.pending ?? null %}
+<div {{ attributes.defaults({class: 'space-y-6', 'data-poll': pending ? 'delay(3000)|$render' : false}) }}>
     {% set counts = this.counts %}
-    {% set summary = this.synchronizationSummary %}
     {% set scheduleIntervalHours = this.scheduleIntervalHours %}
 
     <section aria-labelledby="admin-counts-title">
@@ -45,6 +46,26 @@
     <twig:Card variant="border">
         <twig:Card:Body>
             <twig:Card:Title>{{ 'Exchange rate synchronization'|trans }}</twig:Card:Title>
+            <div class="flex flex-wrap items-center gap-3">
+                <twig:Button color="primary" data-action="live#action" data-live-action-param="synchronize"
+                    :disabled="summary is null or pending is not null"
+                    :data-loading="summary and not pending ? 'addAttribute(disabled)' : false">
+                    {{ 'Synchronize now'|trans }}
+                </twig:Button>
+                <div role="status">
+                    {% if queueError %}
+                        <p>{{ queueError|trans }}</p>
+                    {% elseif pending %}
+                        {{ (pending.status == 'queued' ? 'Synchronization queued.' : 'Synchronization running.')|trans }}
+                    {% elseif summary and summary.latest %}
+                        {% if summary.latest.failureSummary %}
+                            <p>{{ summary.latest.failureSummary|trans }}</p>
+                        {% elseif summary.latest.status == 'successful' %}
+                            {{ 'Synchronization completed.'|trans }}
+                        {% endif %}
+                    {% endif %}
+                </div>
+            </div>
             <dl class="grid gap-3 sm:grid-cols-2">
                 <div>
                     <dt class="font-medium">{{ 'Configured interval'|trans }}</dt>

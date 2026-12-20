@@ -5,24 +5,41 @@ declare(strict_types=1);
 namespace App\Twig\Components\Admin;
 
 use App\Entity\SynchronizationRun;
+use App\ExchangeRate\PortalSynchronizationQueue;
 use App\ReadModel\AdminDashboardCounts;
 use App\Repository\SynchronizationRunRepository;
 use App\Scheduler\ExchangeRateSchedule;
 use Doctrine\DBAL\Exception as DatabaseException;
 use Psr\Log\LoggerInterface;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
+use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\DefaultActionTrait;
 
 #[AsLiveComponent('Admin:Dashboard')]
-final readonly class Dashboard
+final class Dashboard
 {
     use DefaultActionTrait;
 
+    public ?string $queueError = null;
+
     public function __construct(
-        private AdminDashboardCounts $counts,
-        private LoggerInterface $logger,
-        private SynchronizationRunRepository $runs,
+        private readonly AdminDashboardCounts $counts,
+        private readonly LoggerInterface $logger,
+        private readonly SynchronizationRunRepository $runs,
     ) {
+    }
+
+    #[LiveAction]
+    public function synchronize(PortalSynchronizationQueue $queue): void
+    {
+        try {
+            if (!$queue->enqueue()) {
+                $this->queueError = 'A synchronization is already queued or running.';
+            }
+        } catch (\Throwable $exception) {
+            $this->logger->error('Could not queue exchange rate synchronization.', ['exception' => $exception]);
+            $this->queueError = 'Synchronization could not be queued. Try again later.';
+        }
     }
 
     /** @return array{users: int, allowedIps: int, currencies: int, currencyPairs: int}|null */
@@ -42,11 +59,15 @@ final readonly class Dashboard
         return ExchangeRateSchedule::INTERVAL_HOURS;
     }
 
-    /** @return array{latest: ?SynchronizationRun, successful: ?SynchronizationRun}|null */
+    /** @return array{latest: ?SynchronizationRun, successful: ?SynchronizationRun, pending: ?SynchronizationRun}|null */
     public function getSynchronizationSummary(): ?array
     {
         try {
-            return ['latest' => $this->runs->latestAttempt(), 'successful' => $this->runs->lastSuccessful()];
+            return [
+                'pending' => $this->runs->pending(),
+                'latest' => $this->runs->latestAttempt(),
+                'successful' => $this->runs->lastSuccessful(),
+            ];
         } catch (DatabaseException $exception) {
             $this->logger->error('Could not load synchronization history.', ['exception' => $exception]);
 

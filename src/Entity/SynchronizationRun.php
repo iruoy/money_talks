@@ -42,8 +42,22 @@ class SynchronizationRun
         #[ORM\Column(length: 16)]
         public readonly SyncTrigger $trigger,
         #[ORM\Column(type: Types::DATETIMETZ_IMMUTABLE)]
-        public readonly \DateTimeImmutable $startedAt,
+        public private(set) \DateTimeImmutable $startedAt,
     ) {
+    }
+
+    public static function queued(\DateTimeImmutable $requestedAt): self
+    {
+        $run = new self(SyncTrigger::Portal, $requestedAt);
+        $run->status = 'queued';
+
+        return $run;
+    }
+
+    public function start(\DateTimeImmutable $startedAt): void
+    {
+        $this->startedAt = $startedAt;
+        $this->status = 'running';
     }
 
     public function finish(SyncResult $result, \DateTimeImmutable $finishedAt): void
