@@ -105,9 +105,17 @@ missing dates.
 
 ## Development time
 
-Four local Codex sessions recorded about **1 hour 57 minutes** of activity in
-this repository from 18 to 20 December 2026. I grouped each request by its
-main purpose and rounded the totals to the nearest minute.
+Local Codex logs show about **6 hours 6 minutes** of activity from 18 to
+20 December 2026, through commit `8a0811f`. I counted overlapping sessions
+once and grouped each request by its main purpose. The logs cannot establish
+personal working time or how long the AI system spent implementing each issue.
+
+### Work on Money Talks
+
+Four local sessions recorded **3 hours 49 minutes** of activity in this
+repository. The durations of 119 Codex turns added up to 9 hours 35 minutes.
+I excluded two gaps with no recorded events (1 hour 56 minutes and
+3 hours 50 minutes) and counted the automated review once.
 
 | Time | Work |
 | ---: | --- |
@@ -115,9 +123,13 @@ main purpose and rounded the totals to the nearest minute.
 | 35 min | Reviewed the assignment, decided how to store currency pairs and preserve precision, and wrote GitHub issues for the converter, API and admin portal. |
 | 25 min | Diagnosed the database and IP access problems, added login fixtures and the CSS build, and tested the setup instructions in a fresh checkout. |
 | 17 min | Updated dependencies, configured PHPStan, Rector and PHP CS Fixer, and organized the changes into commits. |
-
-The recorded durations of 101 requests add up to 3 hours 53 minutes.
-I excluded one gap of 1 hour 56 minutes with no recorded events.
+| 12 min | Moved Make targets to Composer scripts, updated the guides, checked the time estimates and split the changes into commits. |
+| 19 min | Skipped withdrawn currencies in daily feeds, added historical imports and investigated long runs. |
+| 8 min | Checked English translations across the application and removed duplicate translation of form errors. |
+| 5 min | Removed account and IP commands already covered by the admin portal. |
+| 28 min | Updated responsive layouts, added Symfony UX Pagination and stabilized the admin tables during page changes. |
+| 11 min | Added a target currency selector and a swap button to the converter. |
+| 29 min | Reviewed the changes, fixed five findings, tested imports under Czech collation and measured quote lookups on later pages. |
 
 ### Work on Conductor
 
@@ -133,7 +145,4 @@ leaving **2 hours 17 minutes** of additional activity.
 | 70 min | Resolved merge conflicts, recovered stalled runs and enabled automatic fixes for review findings. |
 | 8 min | Changed how Conductor displayed messages from AI agents in its activity log. |
 
-The combined total was **4 hours 14 minutes 33 seconds** (about **4 hours
-15 minutes**). Each table rounds separately. The logs include work on
-Conductor itself. They cannot establish personal working time or how long
-the AI system spent implementing each issue.
+All times are rounded to the nearest minute.
