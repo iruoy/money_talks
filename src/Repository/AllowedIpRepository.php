@@ -28,6 +28,12 @@ final class AllowedIpRepository extends ServiceEntityRepository
      */
     public function findAllAddresses(): array
     {
-        return array_map(static fn (AllowedIp $allowedIp): string => $allowedIp->getAddress(), $this->findBy([], ['address' => 'ASC']));
+        $rows = $this->createQueryBuilder('ip')
+            ->select('ip.address')
+            ->orderBy('ip.address')
+            ->getQuery()
+            ->getResult();
+
+        return array_column($rows, 'address');
     }
 }
