@@ -6,6 +6,7 @@ namespace App\Command;
 
 use App\Entity\User;
 use App\Repository\UserRepository;
+use App\Security\AccountManager;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -17,6 +18,7 @@ final class ChangeUserPasswordCommand extends Command
 {
     public function __construct(
         private readonly UserRepository $repository,
+        private readonly AccountManager $accounts,
         private readonly UserPasswordPrompt $passwordPrompt,
     ) {
         parent::__construct();
@@ -34,12 +36,19 @@ final class ChangeUserPasswordCommand extends Command
             return Command::FAILURE;
         }
 
-        $hash = $this->passwordPrompt->hashNewPassword($io, $input, $user);
-        if (null === $hash) {
+        $password = $this->passwordPrompt->askNewPassword($io, $input);
+        if (null === $password) {
             return Command::FAILURE;
         }
 
-        $this->repository->upgradePassword($user, $hash);
+        try {
+            $this->accounts->changePassword($user, $password);
+        } catch (\InvalidArgumentException $exception) {
+            $io->error($exception->getMessage());
+
+            return Command::FAILURE;
+        }
+
         $io->success('Password changed.');
 
         return Command::SUCCESS;

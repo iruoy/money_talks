@@ -8,9 +8,12 @@ use App\Command\ChangeUserEmailCommand;
 use App\Command\ChangeUserPasswordCommand;
 use App\Command\CreateUserCommand;
 use App\Command\DeleteUserCommand;
+use App\Command\GrantAdminCommand;
 use App\Command\ListUsersCommand;
+use App\Command\RevokeAdminCommand;
 use App\Entity\User;
 use App\Repository\UserRepository;
+use App\Security\AccountManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
@@ -78,6 +81,91 @@ final class UserCommandsTest extends KernelTestCase
         $this->assertSame(Command::FAILURE, $duplicate->statusCode);
         $this->assertStringContainsString('already in use', $duplicate->getDisplay());
         $this->assertSame(2, $this->repository->count());
+    }
+
+    public function testBootstrapPromoteAndRevokeAdministrator(): void
+    {
+        $container = self::getContainer();
+        $create = new CommandTester($container->get(CreateUserCommand::class));
+        $grant = new CommandTester($container->get(GrantAdminCommand::class));
+        $revoke = new CommandTester($container->get(RevokeAdminCommand::class));
+        $password = 'administrator password';
+        $arguments = ['username' => 'bootstrap'];
+        $created = $create->run([...$arguments, '--admin' => true], [$password, $password]);
+        $this->assertSame(Command::SUCCESS, $created->statusCode);
+        $this->assertStringNotContainsString($password, $created->getDisplay());
+        $this->entityManager->clear();
+        $admin = $this->repository->findOneBy($arguments);
+        $this->assertInstanceOf(User::class, $admin);
+        $this->assertTrue($admin->isActive());
+        $this->assertContains('ROLE_ADMIN', $admin->getRoles());
+        $this->assertTrue($this->hasher->isPasswordValid($admin, $password));
+
+        $alice = $this->saveUser('other password');
+        $this->assertSame(Command::FAILURE, $grant->run(['username' => 'missing'])->statusCode);
+        $this->assertSame(Command::SUCCESS, $grant->run(['username' => 'alice'])->statusCode);
+        $this->assertContains('ROLE_ADMIN', $alice->getRoles());
+        $this->assertSame(Command::FAILURE, $revoke->run($arguments, ['yes'], interactive: false)->statusCode);
+        foreach ([[], [''], ['no'], ['yesterday']] as $answers) {
+            $this->assertSame(Command::FAILURE, $revoke->run($arguments, $answers)->statusCode);
+            $this->assertContains('ROLE_ADMIN', $admin->getRoles());
+        }
+
+        $this->assertSame(Command::SUCCESS, $revoke->run($arguments, ['yes'])->statusCode);
+        $this->entityManager->refresh($admin);
+        $this->assertSame(['ROLE_USER'], $admin->getRoles());
+        $this->assertTrue($this->hasher->isPasswordValid($admin, $password));
+    }
+
+    public function testLastActiveAdministratorCannotBeRevokedDeletedOrDisabled(): void
+    {
+        $container = self::getContainer();
+        $accounts = $container->get(AccountManager::class);
+        $admin = $accounts->create('alice', 'password', admin: true);
+        $other = $accounts->create('bob', 'password', admin: true);
+        // Simulate an intervening change after both users were loaded.
+        $this->connection->executeStatement('UPDATE "user" SET active = FALSE WHERE id = ?', [$other->getId()]);
+
+        foreach ([$container->get(RevokeAdminCommand::class), $container->get(DeleteUserCommand::class)] as $command) {
+            $result = (new CommandTester($command))->run(['username' => 'alice'], ['yes']);
+            $this->assertSame(Command::FAILURE, $result->statusCode);
+            $this->assertStringContainsString('last active administrator', $result->getDisplay());
+        }
+
+        $this->entityManager->refresh($admin);
+        $this->assertContains('ROLE_ADMIN', $admin->getRoles());
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessageIsOrContains('last active administrator');
+        $accounts->edit($admin, $other, 'alice', null, admin: true, active: false);
+    }
+
+    public function testAccountEditsAndSelfProtection(): void
+    {
+        $accounts = self::getContainer()->get(AccountManager::class);
+        $actor = $accounts->create('alice', 'password', admin: true);
+        $user = $accounts->create('bob', 'password');
+        $accounts->edit($user, $actor, 'bobby', 'Bobby@example.com', admin: true, active: false, password: 'changed');
+        $this->entityManager->refresh($user);
+        $this->assertSame('bobby', $user->getUsername());
+        $this->assertSame('bobby@example.com', $user->getEmail());
+        $this->assertContains('ROLE_ADMIN', $user->getRoles());
+        $this->assertFalse($user->isActive());
+        $this->assertTrue($this->hasher->isPasswordValid($user, 'changed'));
+        $accounts->edit($user, $actor, 'bobby', null, admin: true, active: true);
+        $this->assertNull($user->getEmail());
+        $this->assertTrue($user->isActive());
+        $this->assertTrue($this->hasher->isPasswordValid($user, 'changed'));
+
+        try {
+            $accounts->edit($actor, $actor, 'alice', null, admin: true, active: false);
+            self::fail('Self-disablement should be rejected.');
+        } catch (\InvalidArgumentException $exception) {
+            $this->assertStringContainsString('cannot disable your own account', $exception->getMessage());
+        }
+
+        $this->expectException(\InvalidArgumentException::class);
+        $this->expectExceptionMessageIsOrContains('cannot delete your own account');
+        $accounts->delete($actor, $actor);
     }
 
     public function testCreateRejectsInvalidInputWithoutPersisting(): void
