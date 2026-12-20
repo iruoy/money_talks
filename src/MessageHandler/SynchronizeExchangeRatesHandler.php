@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\MessageHandler;
 
 use App\ExchangeRate\LockedExchangeRateSynchronizer;
+use App\ExchangeRate\SyncTrigger;
 use App\Message\SynchronizeExchangeRates;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\Attribute\AsMessageHandler;
@@ -21,7 +22,7 @@ final readonly class SynchronizeExchangeRatesHandler
     public function __invoke(SynchronizeExchangeRates $message): void
     {
         try {
-            $result = $this->synchronizer->synchronize();
+            $result = $this->synchronizer->synchronize(SyncTrigger::Scheduled);
             if (!$result instanceof \App\ExchangeRate\SyncResult) {
                 throw new \RuntimeException('Exchange rate synchronization is already running.');
             }

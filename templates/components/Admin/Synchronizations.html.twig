@@ -1,0 +1,41 @@
+<div {{ attributes.defaults({class: 'space-y-4'}) }}>
+    <twig:Button variant="outline" data-action="live#$render" data-loading="addAttribute(disabled)">
+        {{ 'Refresh history'|trans }}
+    </twig:Button>
+    {% set runs = this.runs %}
+    {% set pages = this.pageCount %}
+    {% if runs is empty %}
+        <p>{{ 'No synchronization attempts yet.'|trans }}</p>
+    {% else %}
+        <twig:Table :caption="'Synchronization history'|trans" :zebra="true">
+            <thead>
+                <tr>
+                    {% for label in ['Started (UTC)', 'Trigger', 'Outcome', 'Duration', 'Imported', 'Skipped', 'Failed feeds', 'Failure summary'] %}
+                        <th scope="col">{{ label|trans }}</th>
+                    {% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for run in runs %}
+                    <tr>
+                        <th scope="row"><time datetime="{{ run.startedAt|date('c') }}">{{ run.startedAt|date('Y-m-d H:i:s', 'UTC') }}</time></th>
+                        <td>{{ run.trigger.value == 'cli' ? 'CLI' : run.trigger.value|capitalize|trans }}</td>
+                        <td><span class="badge badge-outline">{{ run.status|capitalize|trans }}</span></td>
+                        <td>{{ run.finishedAt ? '%seconds% s'|trans({'%seconds%': run.durationSeconds}) : 'In progress'|trans }}</td>
+                        <td>{{ run.imported }}</td>
+                        <td>{{ run.skipped }}</td>
+                        <td>{{ run.failedFeeds }}</td>
+                        <td>{{ run.failureSummary ? run.failureSummary|trans : '–' }}</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </twig:Table>
+    {% endif %}
+    {% if pages > 1 %}
+        <nav class="flex items-center gap-3" aria-label="{{ 'Synchronization pages'|trans }}">
+            <twig:Button data-action="live#action" data-live-action-param="previous" :disabled="page <= 1" data-loading="addAttribute(disabled)">{{ 'Previous'|trans }}</twig:Button>
+            <span aria-live="polite">{{ 'Page %page% of %pages%'|trans({'%page%': page, '%pages%': pages}) }}</span>
+            <twig:Button data-action="live#action" data-live-action-param="next" :disabled="page >= pages" data-loading="addAttribute(disabled)">{{ 'Next'|trans }}</twig:Button>
+        </nav>
+    {% endif %}
+</div>

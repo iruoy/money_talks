@@ -7,7 +7,11 @@ namespace App\Tests;
 use App\Entity\AllowedIp;
 use App\Entity\Currency;
 use App\Entity\CurrencyPair;
+use App\Entity\SynchronizationRun;
 use App\Entity\User;
+use App\ExchangeRate\SyncFailure;
+use App\ExchangeRate\SyncResult;
+use App\ExchangeRate\SyncTrigger;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
@@ -116,6 +120,41 @@ final class AdminDashboardTest extends WebTestCase
             $page->filter('dd .stat-value')->each(static fn (Crawler $stat): string => $stat->text()),
         );
         $this->assertCount(0, $page->filter('dd .block'));
+    }
+
+    public function testSynchronizationHistoryAndDashboardRetainTheLastSuccess(): void
+    {
+        $this->client->loginUser($this->admin);
+        $this->client->request('GET', '/admin/synchronizations');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('main', 'No synchronization attempts yet.');
+
+        $history = $this->createLiveComponent('Admin:Synchronizations', client: $this->client)->actingAs($this->admin);
+        $history->render();
+
+        $start = new \DateTimeImmutable('2026-12-19 10:00:00 UTC');
+        $first = new SynchronizationRun(SyncTrigger::Cli, $start);
+        $first->finish(new SyncResult(10, 5, 0), $start->modify('+3 seconds'));
+        $this->manager->persist($first);
+        for ($i = 1; $i <= 20; ++$i) {
+            $run = new SynchronizationRun(SyncTrigger::Scheduled, $start->modify("+$i minutes"));
+            $run->finish(new SyncResult(0, 0, 1, 1, SyncFailure::Feed), $run->startedAt->modify('+1 second'));
+            $this->manager->persist($run);
+        }
+        $this->manager->flush();
+        $this->manager->clear();
+
+        $page = $history->refresh()->render()->crawler();
+        $this->assertCount(20, $page->filter('tbody tr'));
+        $this->assertStringContainsString('10:20:00 Scheduled Failed 1 s 0 0 1', $page->filter('tbody tr')->first()->text());
+        $page = $history->call('next')->render()->crawler();
+        $this->assertCount(1, $page->filter('tbody tr'));
+        $this->assertStringContainsString('CLI Successful 3 s 10 5 0', $page->filter('tbody tr')->text());
+
+        $this->client->request('GET', '/admin');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextContains('main', 'Latest attempt 2026-12-19 10:20:00 UTC (Failed)');
+        self::assertSelectorTextContains('main', 'Last successful synchronization 2026-12-19 10:00:03 UTC');
     }
 
     public function testDatabaseFailureShowsAnErrorAndAllowsRetry(): void

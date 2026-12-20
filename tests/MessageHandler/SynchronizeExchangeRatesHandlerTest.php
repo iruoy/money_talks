@@ -70,6 +70,7 @@ final class SynchronizeExchangeRatesHandlerTest extends KernelTestCase
 
         $this->assertSame([[self::TRANSPORT, SynchronizeExchangeRates::class]], $handled);
         $this->assertSame(3, $http->getRequestsCount());
+        $this->assertSame(['scheduled', 'successful', 1], $this->connection->fetchNumeric('SELECT trigger, status, imported FROM synchronization_run'));
         $this->assertSame(['1.11', '0.9', '2026-12-19 12:00:00'], $this->connection->fetchNumeric(<<<'SQL'
             SELECT first_to_second, second_to_first, retrieved_at AT TIME ZONE 'UTC'
             FROM exchange_rate JOIN currency_pair ON currency_pair_id = id

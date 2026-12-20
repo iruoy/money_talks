@@ -7,6 +7,7 @@ namespace App\Tests\ExchangeRate;
 use App\ExchangeRate\ExchangeRateSynchronizer;
 use App\ExchangeRate\FloatRates\FloatRatesClient;
 use App\ExchangeRate\FloatRates\FloatRatesParser;
+use App\ExchangeRate\SyncFailure;
 use App\ExchangeRate\SyncResult;
 use App\Repository\ExchangeRateImport;
 use Doctrine\DBAL\Connection;
@@ -76,7 +77,7 @@ final class ExchangeRateSynchronizerTest extends KernelTestCase
             }
             JSON;
 
-        $this->assertEquals(new SyncResult(1, 0, 1), $this->sync('<a href="/daily/usd.json">USD</a>', $body));
+        $this->assertEquals(new SyncResult(1, 0, 1, 1, SyncFailure::Feed), $this->sync('<a href="/daily/usd.json">USD</a>', $body));
         $this->assertTrue($this->logs->hasWarningThatContains('Rejected FloatRates data'));
         $this->assertSame([['EUR', 'USD', '1.11', '0.9']], $this->quotes());
         $this->assertSame(['EUR', 'USD'], $this->connection->fetchFirstColumn('SELECT code FROM currency ORDER BY code'));
@@ -85,15 +86,15 @@ final class ExchangeRateSynchronizerTest extends KernelTestCase
     public function testPartialDownloadCanBeCompletedButCannotReplaceDirectQuotes(): void
     {
         $missing = new MockResponse('', ['http_code' => 404]);
-        $this->assertEquals(new SyncResult(1, 0, 1), $this->sync(self::INDEX, self::USD, $missing));
+        $this->assertEquals(new SyncResult(1, 0, 1, 1, SyncFailure::Feed), $this->sync(self::INDEX, self::USD, $missing));
         $this->assertTrue($this->logs->hasErrorThatContains('download failed'));
         $this->assertSame([['EUR', 'USD', '1.11', '0.90000000000000000001']], $this->quotes());
 
         $this->assertEquals(new SyncResult(1, 0, 0), $this->sync(self::INDEX, self::USD, self::EUR));
         $this->assertSame('US Dollar', $this->connection->fetchOne("SELECT name FROM currency WHERE code = 'USD'"));
-        $this->assertEquals(new SyncResult(0, 1, 1), $this->sync(self::INDEX, 'invalid', self::EUR));
+        $this->assertEquals(new SyncResult(0, 1, 1, 1, SyncFailure::Feed), $this->sync(self::INDEX, 'invalid', self::EUR));
         $this->assertTrue($this->logs->hasWarningThatContains('Rejected'));
-        $this->assertEquals(new SyncResult(0, 0, 1), $this->sync(''));
+        $this->assertEquals(new SyncResult(0, 0, 1, failure: SyncFailure::Discovery), $this->sync(''));
         $this->assertTrue($this->logs->hasErrorThatContains('discovery failed'));
         $this->assertSame([['EUR', 'USD', '1.11000000000000000002', '0.90000000000000000001']], $this->quotes());
     }
@@ -116,7 +117,7 @@ final class ExchangeRateSynchronizerTest extends KernelTestCase
         $this->assertEquals(new SyncResult(1, 0, 0), $this->sync(self::INDEX, $usd, $eur));
         $this->assertFalse($this->logs->hasWarningRecords());
 
-        $this->assertEquals(new SyncResult(0, 1, 1), $this->sync(self::INDEX, self::USD, 'invalid'));
+        $this->assertEquals(new SyncResult(0, 1, 1, 1, SyncFailure::Feed), $this->sync(self::INDEX, self::USD, 'invalid'));
         $this->assertTrue($this->logs->hasWarningThatContains('Conflicting'));
         $this->assertSame([['EUR', 'USD', '1.110', '0.9']], $this->quotes());
     }
@@ -124,7 +125,7 @@ final class ExchangeRateSynchronizerTest extends KernelTestCase
     public function testDatabaseFailureRollsBackCurrenciesAndPairs(): void
     {
         $overflow = str_replace('1.11,', '1e131072,', self::USD);
-        $this->assertEquals(new SyncResult(0, 0, 2), $this->sync(self::INDEX, $overflow, 'invalid'));
+        $this->assertEquals(new SyncResult(0, 0, 2, 1, SyncFailure::Storage), $this->sync(self::INDEX, $overflow, 'invalid'));
         $this->assertTrue($this->logs->hasErrorThatContains('Could not store'));
         $this->assertSame(0, $this->connection->fetchOne('SELECT count(*) FROM currency'));
         $this->assertSame(0, $this->connection->fetchOne('SELECT count(*) FROM currency_pair'));

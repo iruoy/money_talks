@@ -1,5 +1,6 @@
 <div {{ attributes.defaults({class: 'space-y-6'}) }}>
     {% set counts = this.counts %}
+    {% set summary = this.synchronizationSummary %}
     {% set scheduleIntervalHours = this.scheduleIntervalHours %}
 
     <section aria-labelledby="admin-counts-title">
@@ -54,7 +55,34 @@
                     <dd>{{ 'Not available. The worker sets the schedule when it starts.'|trans }}</dd>
                 </div>
             </dl>
-            <p>{{ 'Synchronization history is not available yet.'|trans }}</p>
+            {% if summary is null %}
+                <p>{{ 'Synchronization history could not be loaded.'|trans }}</p>
+            {% else %}
+                <dl class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <dt class="font-medium">{{ 'Latest attempt'|trans }}</dt>
+                        <dd>
+                            {% if summary.latest %}
+                                <time datetime="{{ summary.latest.startedAt|date('c') }}">{{ summary.latest.startedAt|date('Y-m-d H:i:s', 'UTC') }} UTC</time>
+                                ({{ summary.latest.status|capitalize|trans }})
+                            {% else %}
+                                {{ 'No synchronization attempts yet.'|trans }}
+                            {% endif %}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="font-medium">{{ 'Last successful synchronization'|trans }}</dt>
+                        <dd>
+                            {% if summary.successful %}
+                                <time datetime="{{ summary.successful.finishedAt|date('c') }}">{{ summary.successful.finishedAt|date('Y-m-d H:i:s', 'UTC') }} UTC</time>
+                            {% else %}
+                                {{ 'No successful synchronization yet.'|trans }}
+                            {% endif %}
+                        </dd>
+                    </div>
+                </dl>
+            {% endif %}
+            <a class="link" href="{{ path('admin_synchronizations') }}">{{ 'View synchronization history'|trans }}</a>
         </twig:Card:Body>
     </twig:Card>
 </div>

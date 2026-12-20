@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Command;
 
 use App\ExchangeRate\LockedExchangeRateSynchronizer;
+use App\ExchangeRate\SyncTrigger;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -26,7 +27,7 @@ final class UpdateExchangeRatesCommand extends Command
     public function __invoke(SymfonyStyle $io): int
     {
         try {
-            $result = $this->synchronizer->synchronize();
+            $result = $this->synchronizer->synchronize(SyncTrigger::Cli);
             if (!$result instanceof \App\ExchangeRate\SyncResult) {
                 $io->warning('Exchange rate synchronization is already running. Try again later.');
 

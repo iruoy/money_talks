@@ -30,11 +30,11 @@ final readonly class ExchangeRateSynchronizer
         } catch (FloatRatesDiscoveryException $exception) {
             $this->logger->error('FloatRates discovery failed.', ['exception' => $exception]);
 
-            return new SyncResult(0, 0, 1);
+            return new SyncResult(0, 0, 1, failure: SyncFailure::Discovery);
         }
 
         $retrievedAt = $this->clock->now();
-        $failed = \count($feeds->errors);
+        $failed = $failedFeeds = \count($feeds->errors);
         foreach ($feeds->errors as $source => $error) {
             $this->logger->error('FloatRates download failed for {source}: {error}', ['source' => $source, 'error' => $error]);
         }
@@ -42,6 +42,9 @@ final readonly class ExchangeRateSynchronizer
         $currencies = $publications = [];
         foreach ($feeds->bodies as $source => $body) {
             $result = $this->parser->parse($source, $body);
+            if ([] !== $result->errors) {
+                ++$failedFeeds;
+            }
             foreach ($result->errors as $error) {
                 ++$failed;
                 $this->logger->warning('Rejected FloatRates data for {source}: {error}', ['source' => $source, 'error' => $error]);
@@ -61,7 +64,7 @@ final readonly class ExchangeRateSynchronizer
         }
 
         if ([] === $publications) {
-            return new SyncResult(0, 0, $failed);
+            return new SyncResult(0, 0, $failed, $failedFeeds, SyncFailure::Feed);
         }
 
         try {
@@ -69,9 +72,9 @@ final readonly class ExchangeRateSynchronizer
         } catch (Exception $exception) {
             $this->logger->error('Could not store FloatRates observations.', ['exception' => $exception]);
 
-            return new SyncResult(0, 0, $failed + \count($publications));
+            return new SyncResult(0, 0, $failed + \count($publications), $failedFeeds, SyncFailure::Storage);
         }
 
-        return new SyncResult($imported, \count($publications) - $imported, $failed);
+        return new SyncResult($imported, \count($publications) - $imported, $failed, $failedFeeds, $failedFeeds > 0 ? SyncFailure::Feed : null);
     }
 }
