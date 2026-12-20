@@ -21,7 +21,7 @@ use Symfony\UX\LiveComponent\Attribute\LiveProp;
 use Symfony\UX\LiveComponent\DefaultActionTrait;
 
 #[AsLiveComponent]
-final class ExchangeRateHistory
+class ExchangeRateHistory
 {
     use DefaultActionTrait;
 

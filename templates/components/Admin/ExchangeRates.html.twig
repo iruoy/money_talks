@@ -1,0 +1,134 @@
+{% macro pager(list, label, page, hasNext) %}
+    {% if page > 1 or hasNext %}
+        <nav class="mt-2 flex flex-wrap items-center gap-2" aria-label="{{ label }}">
+            <twig:Button size="sm" data-action="live#action" data-live-action-param="changePage"
+                :data-live-list-param="list" data-live-step-param="-1" :disabled="page <= 1">
+                {{ 'Previous'|trans }}
+            </twig:Button>
+            <span role="status">{{ 'Page %page%'|trans({'%page%': page}) }}</span>
+            <twig:Button size="sm" data-action="live#action" data-live-action-param="changePage"
+                :data-live-list-param="list" data-live-step-param="1" :disabled="not hasNext">
+                {{ 'Next'|trans }}
+            </twig:Button>
+        </nav>
+    {% endif %}
+{% endmacro %}
+
+<div {{ attributes.defaults({class: 'space-y-6'}) }}>
+    <p>{{ 'Rates are stored provider quotes. Browsing does not fetch new rates.'|trans }}</p>
+    <div role="status">
+        <p data-loading="show" style="display: none" class="flex items-center gap-2">
+            <span class="loading loading-spinner loading-sm motion-reduce:hidden" aria-hidden="true"></span>
+            {{ 'Loading exchange rate data…'|trans }}
+        </p>
+    </div>
+    <section aria-labelledby="admin-pairs-title">
+        <h2 id="admin-pairs-title" class="text-xl font-semibold">{{ 'Currency pairs'|trans }}</h2>
+        <div class="my-3">
+            <twig:Label class="block" for="admin-rate-search">{{ 'Search by currency code'|trans }}</twig:Label>
+            <input id="admin-rate-search" type="search" class="input w-full sm:w-auto" maxlength="12"
+                autocomplete="off" data-model="debounce(300)|search" value="{{ search }}" aria-describedby="admin-rate-search-hint">
+            <p id="admin-rate-search-hint" class="text-sm">{{ 'Enter one or two currency codes, for example EUR or EUR/USD.'|trans }}</p>
+        </div>
+        {% set pairs = this.pairs %}
+        {% set pageSize = this.pageSize %}
+        {% if pairs is null %}
+            <twig:Alert color="error">{{ 'Stored exchange rates could not be loaded.'|trans }}</twig:Alert>
+            <twig:Button class="mt-2" size="sm" data-action="live#$render">{{ 'Try again'|trans }}</twig:Button>
+        {% elseif pairs is empty %}
+            <p role="status">
+                {% if pairPage > 1 %}
+                    {{ 'No currency pairs on this page.'|trans }}
+                {% elseif search|trim is empty %}
+                    {{ 'No currency pairs are stored.'|trans }}
+                {% else %}
+                    {{ 'No currency pairs match this search.'|trans }}
+                {% endif %}
+            </p>
+        {% else %}
+            <twig:Table :caption="'Latest stored quotes'|trans" :zebra="true" size="sm">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'Currency pair'|trans }}</th>
+                        <th scope="col">{{ 'Quotes in both directions'|trans }}</th>
+                        <th scope="col">{{ 'Published at'|trans }}</th>
+                        <th scope="col">{{ 'Retrieved at'|trans }}</th>
+                        <th scope="col">{{ 'Rate history'|trans }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for pair in pairs|slice(0, pageSize) %}
+                        {% set selected = firstCode == pair.firstCode and secondCode == pair.secondCode %}
+                        <tr>
+                            <th scope="row" class="whitespace-nowrap">{{ pair.firstCode }} / {{ pair.secondCode }}</th>
+                            <td class="whitespace-nowrap tabular-nums">
+                                {% if pair.forward is null %}
+                                    {{ 'No stored quotes'|trans }}
+                                {% else %}
+                                    <div>{{ '1 %source% = %rate% %target%'|trans({'%source%': pair.firstCode, '%rate%': pair.forward, '%target%': pair.secondCode}) }}</div>
+                                    <div>{{ '1 %source% = %rate% %target%'|trans({'%source%': pair.secondCode, '%rate%': pair.reverse, '%target%': pair.firstCode}) }}</div>
+                                {% endif %}
+                            </td>
+                            {% for instant in [pair.publishedAt, pair.retrievedAt] %}
+                                <td class="whitespace-nowrap">
+                                    {% if instant is null %}
+                                        {{ 'Not available'|trans }}
+                                    {% else %}
+                                        <time datetime="{{ instant|date('Y-m-d\\TH:i:s.uP', 'UTC') }}">{{ instant|date('Y-m-d H:i:s.u T', 'UTC') }}</time>
+                                    {% endif %}
+                                </td>
+                            {% endfor %}
+                            <td>
+                                <twig:Button size="sm" :color="selected ? 'primary' : 'default'"
+                                    data-action="live#action" data-live-action-param="selectPair"
+                                    :data-live-first-code-param="pair.firstCode" :data-live-second-code-param="pair.secondCode"
+                                    :aria-current="selected ? 'true' : false"
+                                    :aria-label="'View history for %first% / %second%'|trans({'%first%': pair.firstCode, '%second%': pair.secondCode})">
+                                    {{ 'View history'|trans }}
+                                </twig:Button>
+                            </td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </twig:Table>
+        {% endif %}
+        {% if pairs is not null %}
+            {{ _self.pager('pairs', 'Currency pair pages'|trans, pairPage, pairs|length > pageSize) }}
+        {% endif %}
+    </section>
+
+    {% if firstCode is not null %}
+        <twig:Admin:ExchangeRateHistory :key="firstCode ~ secondCode" :sourceCode="firstCode" :targetCode="secondCode" />
+    {% endif %}
+
+    <section aria-labelledby="admin-currencies-title">
+        <h2 id="admin-currencies-title" class="text-xl font-semibold">{{ 'Currencies'|trans }}</h2>
+        {% set currencies = this.currencies %}
+        {% if currencies is null %}
+            <twig:Alert color="error">{{ 'Stored currencies could not be loaded.'|trans }}</twig:Alert>
+            <twig:Button class="mt-2" size="sm" data-action="live#$render">{{ 'Try again'|trans }}</twig:Button>
+        {% elseif currencies is empty %}
+            <p role="status">{{ (currencyPage > 1 ? 'No currencies on this page.' : 'No currencies are stored.')|trans }}</p>
+        {% else %}
+            <twig:Table :caption="'Stored currencies'|trans" :zebra="true" size="sm">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ 'Currency code'|trans }}</th>
+                        <th scope="col">{{ 'Name'|trans }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for currency in currencies|slice(0, pageSize) %}
+                        <tr>
+                            <th scope="row">{{ currency.code }}</th>
+                            <td>{{ currency.name }}</td>
+                        </tr>
+                    {% endfor %}
+                </tbody>
+            </twig:Table>
+        {% endif %}
+        {% if currencies is not null %}
+            {{ _self.pager('currencies', 'Currency pages'|trans, currencyPage, currencies|length > pageSize) }}
+        {% endif %}
+    </section>
+</div>
