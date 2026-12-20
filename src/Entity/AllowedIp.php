@@ -17,11 +17,30 @@ class AllowedIp
     private ?int $id = null;
 
     #[ORM\Column(length: 49)]
-    private readonly string $address;
+    private string $address;
 
-    public function __construct(string $address)
+    #[ORM\Column(nullable: true)]
+    private ?string $description;
+
+    public function __construct(string $address, ?string $description = null)
     {
+        $this->update($address, $description);
+    }
+
+    public function update(string $address, ?string $description): void
+    {
+        $description = trim($description ?? '');
+        if (mb_strlen($description) > 255 || str_contains($description, "\0")) {
+            throw new \InvalidArgumentException('Enter a description of up to 255 characters without null bytes.');
+        }
+
         $this->address = self::normalize($address);
+        $this->description = '' === $description ? null : $description;
+    }
+
+    public function getDescription(): ?string
+    {
+        return $this->description;
     }
 
     public function getId(): ?int

@@ -13,8 +13,10 @@ use Symfony\Component\Scheduler\ScheduleProviderInterface;
 #[AsSchedule('exchange_rates')]
 final class ExchangeRateSchedule implements ScheduleProviderInterface
 {
+    public const int INTERVAL_HOURS = 12;
+
     public function getSchedule(): Schedule
     {
-        return (new Schedule())->add(RecurringMessage::every('12 hours', new SynchronizeExchangeRates()));
+        return (new Schedule())->add(RecurringMessage::every(self::INTERVAL_HOURS.' hours', new SynchronizeExchangeRates()));
     }
 }

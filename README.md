@@ -4,6 +4,7 @@ Money Talks converts amounts using the latest stored FloatRates quotes and
 charts the rate history collected by the application.
 
 - [Install and run locally](#install-and-run-locally)
+- [Use and recover the administration portal](#administration-portal)
 - [Manage users, IP access and production settings](docs/operations.md)
 - [Set up password recovery](#password-recovery)
 - [Use the read-only API](#read-only-api)
@@ -55,8 +56,9 @@ symfony console tailwind:build
 ```
 
 Replace `alice` with the desired username. Create the user in an interactive
-terminal and enter the password twice when prompted. The allowlist starts empty;
-add the actual client IP or network if accessing the app from another machine.
+terminal and enter the password twice when prompted. The allowlist starts
+empty; add the actual client IP or network before
+signing in if accessing the app from another machine.
 The initial sync can exit with code `1` if some FloatRates feeds return
 invalid JSON. If the command reports imported publications, you can continue
 with `symfony console tailwind:build` and use the available rates. Check
@@ -76,6 +78,85 @@ If you used Docker, run `docker compose down` to stop the services and keep the 
 
 The web server does not refresh rates. For automatic updates every 12 hours,
 run the [scheduler worker](docs/operations.md#scheduler-worker) separately.
+
+## Administration portal
+
+The portal is optional. Accounts are ordinary users by default. After allowing
+your client IP as shown above, create the first administrator in a terminal:
+
+```sh
+symfony console app:user:create admin --admin
+```
+
+Alternatively, promote an existing active user with
+`symfony console app:user:grant-admin alice`.
+Application access, including sign-in and the portal, requires an
+allowed client IP. An active administrator must sign in with a password to use
+`/admin`: a remembered session alone is not fully authenticated. Sign out and
+sign in again if necessary. Ordinary users cannot access the portal.
+
+Administrators can view dashboard counts and exchange rates and manage users
+and allowed IP entries. On **Users**, create, edit or delete accounts, set
+recovery email addresses, passwords, active status and administrator privileges.
+Changes to existing accounts and deletion require confirmation. An administrator
+cannot disable or delete their own account, and the last active administrator
+cannot be disabled, deleted or stripped of administrator privileges.
+
+On **Allowed IP entries**, add or edit IPv4/IPv6 addresses and CIDR networks,
+add the current client IP, or check an address against the list. Removal requires
+confirmation. Portal edits and removals must leave at least one entry covering
+the current client IP. Configure trusted proxies correctly so that this is the
+real client address; see [IP allowlist](docs/operations.md#ip-allowlist).
+
+If locked out, use console commands against the same environment and database;
+they are not subject to the HTTP allowlist:
+
+```sh
+symfony console app:allowed-ip:list
+symfony console app:allowed-ip:add 192.0.2.10
+symfony console app:user:create replacement --admin
+```
+
+Replace the example IP and username. Create a new account only if needed;
+alternatively grant administrator access to an existing active user or reset
+that user's password with `symfony console app:user:change-password alice`.
+Password commands require an interactive terminal. To
+revoke privileges when another active administrator remains, use
+`symfony console app:user:revoke-admin admin` and confirm. See
+[user operations](docs/operations.md#users) for other console commands.
+
+### Portal synchronization
+
+On the dashboard, **Synchronize now** queues a manual run; it does not perform
+the import in the browser. Run the async worker continuously in the same
+environment (it also handles recovery emails):
+
+```sh
+symfony console messenger:consume async
+```
+
+The default async transport uses Doctrine. The separate scheduled worker is
+still required for automatic updates:
+
+```sh
+symfony console messenger:consume scheduler_exchange_rates
+```
+
+The schedule runs every 12 hours from worker startup; restarting resets the
+interval and missed runs are not replayed. Keep both workers running under a
+process manager. The dashboard shows queued or running status, the latest
+attempt and last success. **Synchronizations** shows portal, CLI and scheduler
+attempts with UTC start time, outcome, duration, imported and skipped
+publications, failed feeds and a failure summary. A partial run has failures
+but also imported or skipped publications; a failed run has no such progress.
+
+If a run remains queued, check the async worker and transport; if it fails or
+is partial, inspect the history and application logs, fix the underlying feed,
+network or storage problem, and retry. A concurrent run may prevent a new run
+from starting. The CLI `symfony console app:exchange-rates:update` is an
+alternative when the portal is unavailable. See
+[exchange rate synchronization](docs/operations.md#exchange-rate-synchronization)
+for exit codes, locking and scheduler diagnostics.
 
 ## Password recovery
 

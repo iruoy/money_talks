@@ -1,0 +1,109 @@
+{% set summary = this.synchronizationSummary %}
+{% set pending = summary.pending ?? null %}
+<div {{ attributes.defaults({class: 'space-y-6', 'data-poll': pending ? 'delay(3000)|$render' : false}) }}>
+    {% set counts = this.counts %}
+    {% set scheduleIntervalHours = this.scheduleIntervalHours %}
+
+    <section aria-labelledby="admin-counts-title">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="admin-counts-title" class="text-xl font-semibold">{{ 'Record counts'|trans }}</h2>
+            <twig:Button variant="outline" data-action="live#$render" data-loading="addAttribute(disabled)">
+                {{ (counts is null ? 'Try again' : 'Refresh counts')|trans }}
+            </twig:Button>
+        </div>
+        <div role="status">
+            <p data-loading="show" style="display: none" class="mb-3 flex items-center gap-2">
+                <span class="loading loading-spinner loading-sm motion-reduce:hidden" aria-hidden="true"></span>
+                {{ 'Loading dashboard counts…'|trans }}
+            </p>
+        </div>
+        {% if counts is null %}
+            <twig:Alert color="error">{{ 'Dashboard counts could not be loaded.'|trans }}</twig:Alert>
+        {% else %}
+            <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-live="polite">
+                {% for key, label in {
+                    users: 'Users',
+                    allowedIps: 'Allowed IP entries',
+                    currencies: 'Currencies',
+                    currencyPairs: 'Currency pairs',
+                } %}
+                    <twig:Card variant="border">
+                        <div class="stat">
+                            <dt class="font-medium">{{ label|trans }}</dt>
+                            <dd>
+                                <span class="stat-value">{{ counts[key] }}</span>
+                                {% if counts[key] == 0 %}
+                                    <span class="block text-sm">{{ 'None recorded'|trans }}</span>
+                                {% endif %}
+                            </dd>
+                        </div>
+                    </twig:Card>
+                {% endfor %}
+            </dl>
+        {% endif %}
+    </section>
+
+    <twig:Card variant="border">
+        <twig:Card:Body>
+            <twig:Card:Title>{{ 'Exchange rate synchronization'|trans }}</twig:Card:Title>
+            <div class="flex flex-wrap items-center gap-3">
+                <twig:Button color="primary" data-action="live#action" data-live-action-param="synchronize"
+                    :disabled="summary is null or pending is not null"
+                    :data-loading="summary and not pending ? 'addAttribute(disabled)' : false">
+                    {{ 'Synchronize now'|trans }}
+                </twig:Button>
+                <div role="status">
+                    {% if queueError %}
+                        <p>{{ queueError|trans }}</p>
+                    {% elseif pending %}
+                        {{ (pending.status == 'queued' ? 'Synchronization queued.' : 'Synchronization running.')|trans }}
+                    {% elseif summary and summary.latest %}
+                        {% if summary.latest.failureSummary %}
+                            <p>{{ summary.latest.failureSummary|trans }}</p>
+                        {% elseif summary.latest.status == 'successful' %}
+                            {{ 'Synchronization completed.'|trans }}
+                        {% endif %}
+                    {% endif %}
+                </div>
+            </div>
+            <dl class="grid gap-3 sm:grid-cols-2">
+                <div>
+                    <dt class="font-medium">{{ 'Configured interval'|trans }}</dt>
+                    <dd>{{ 'Every %hours% hours'|trans({'%hours%': scheduleIntervalHours}) }}</dd>
+                </div>
+                <div>
+                    <dt class="font-medium">{{ 'Next scheduled run'|trans }}</dt>
+                    <dd>{{ 'Not available. The worker sets the schedule when it starts.'|trans }}</dd>
+                </div>
+            </dl>
+            {% if summary is null %}
+                <p>{{ 'Synchronization history could not be loaded.'|trans }}</p>
+            {% else %}
+                <dl class="grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <dt class="font-medium">{{ 'Latest attempt'|trans }}</dt>
+                        <dd>
+                            {% if summary.latest %}
+                                <time datetime="{{ summary.latest.startedAt|date('c') }}">{{ summary.latest.startedAt|date('Y-m-d H:i:s', 'UTC') }} UTC</time>
+                                ({{ summary.latest.status|capitalize|trans }})
+                            {% else %}
+                                {{ 'No synchronization attempts yet.'|trans }}
+                            {% endif %}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="font-medium">{{ 'Last successful synchronization'|trans }}</dt>
+                        <dd>
+                            {% if summary.successful %}
+                                <time datetime="{{ summary.successful.finishedAt|date('c') }}">{{ summary.successful.finishedAt|date('Y-m-d H:i:s', 'UTC') }} UTC</time>
+                            {% else %}
+                                {{ 'No successful synchronization yet.'|trans }}
+                            {% endif %}
+                        </dd>
+                    </div>
+                </dl>
+            {% endif %}
+            <a class="link" href="{{ path('admin_synchronizations') }}">{{ 'View synchronization history'|trans }}</a>
+        </twig:Card:Body>
+    </twig:Card>
+</div>

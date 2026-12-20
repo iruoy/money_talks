@@ -13,6 +13,8 @@ final readonly class SyncResult
         public int $imported,
         public int $skipped,
         public int $failed,
+        public int $failedFeeds = 0,
+        public ?SyncFailure $failure = null,
     ) {
     }
 }

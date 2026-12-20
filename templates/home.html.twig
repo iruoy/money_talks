@@ -1,5 +1,14 @@
 {% extends 'base.html.twig' %}
 
+{% block header_actions %}
+    <div class="flex flex-wrap items-center gap-2">
+        {% if is_granted('ROLE_ADMIN') and is_granted('IS_AUTHENTICATED_FULLY') %}
+            <twig:Button as="a" variant="outline" href="{{ path('admin_dashboard') }}">{{ 'Administration'|trans }}</twig:Button>
+        {% endif %}
+        {{ parent() }}
+    </div>
+{% endblock %}
+
 {% block body %}
     <h1 class="text-xl font-semibold">{{ 'Signed in as %username%'|trans({'%username%': app.user.userIdentifier}) }}</h1>
     <twig:CurrencyConverter class="mt-4"/>

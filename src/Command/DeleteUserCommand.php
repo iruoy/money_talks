@@ -6,7 +6,7 @@ namespace App\Command;
 
 use App\Entity\User;
 use App\Repository\UserRepository;
-use Doctrine\ORM\EntityManagerInterface;
+use App\Security\AccountManager;
 use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
@@ -17,7 +17,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'app:user:delete', description: 'Delete a user account after confirmation')]
 final class DeleteUserCommand extends Command
 {
-    public function __construct(private readonly UserRepository $repository, private readonly EntityManagerInterface $entityManager)
+    public function __construct(private readonly UserRepository $repository, private readonly AccountManager $accounts)
     {
         parent::__construct();
     }
@@ -40,8 +40,14 @@ final class DeleteUserCommand extends Command
             return Command::FAILURE;
         }
 
-        $this->entityManager->remove($user);
-        $this->entityManager->flush();
+        try {
+            $this->accounts->delete($user, actor: null);
+        } catch (\InvalidArgumentException $exception) {
+            $io->error($exception->getMessage());
+
+            return Command::FAILURE;
+        }
+
         $io->success('User account deleted.');
 
         return Command::SUCCESS;

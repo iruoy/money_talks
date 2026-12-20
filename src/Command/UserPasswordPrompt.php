@@ -4,21 +4,14 @@ declare(strict_types=1);
 
 namespace App\Command;
 
-use App\Entity\User;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\StreamableInputInterface;
 use Symfony\Component\Console\Question\Question;
 use Symfony\Component\Console\Style\SymfonyStyle;
-use Symfony\Component\PasswordHasher\Exception\InvalidPasswordException;
-use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 
 final readonly class UserPasswordPrompt
 {
-    public function __construct(private UserPasswordHasherInterface $hasher)
-    {
-    }
-
-    public function hashNewPassword(SymfonyStyle $io, InputInterface $input, User $user): ?string
+    public function askNewPassword(SymfonyStyle $io, InputInterface $input): ?string
     {
         $stream = $input instanceof StreamableInputInterface ? $input->getStream() : null;
         if (!$input->isInteractive() || (null === $stream && !stream_isatty(\STDIN))) {
@@ -48,13 +41,7 @@ final readonly class UserPasswordPrompt
             return null;
         }
 
-        try {
-            return $this->hasher->hashPassword($user, $password);
-        } catch (InvalidPasswordException) {
-            $io->error('The password is too long.');
-
-            return null;
-        }
+        return $password;
     }
 
     private function askHidden(SymfonyStyle $io, string $prompt): string
