@@ -10,6 +10,21 @@ use Doctrine\DBAL\Connection;
 
 final readonly class ExchangeRateRepository
 {
+    private const string LATEST_QUOTES_SQL = <<<'SQL'
+        SELECT CASE WHEN p.first_currency_code = :source THEN p.second_currency_code ELSE p.first_currency_code END AS target_code,
+               CAST(CASE WHEN p.first_currency_code = :source THEN r.first_to_second ELSE r.second_to_first END AS text) AS rate,
+               r.published_at AT TIME ZONE 'UTC' AS published_at,
+               r.retrieved_at AT TIME ZONE 'UTC' AS retrieved_at
+        FROM currency_pair p
+        JOIN LATERAL (
+            SELECT first_to_second, second_to_first, published_at, retrieved_at
+            FROM exchange_rate
+            WHERE currency_pair_id = p.id
+            ORDER BY published_at DESC
+            LIMIT 1
+        ) r ON true
+        SQL;
+
     public function __construct(private Connection $connection)
     {
     }
@@ -32,34 +47,30 @@ final readonly class ExchangeRateRepository
      */
     public function findLatestForSource(string $sourceCode): array
     {
-        return $this->fetchQuotes(<<<'SQL'
-            SELECT CASE WHEN p.first_currency_code = :source THEN p.second_currency_code ELSE p.first_currency_code END AS target_code,
-                   CAST(CASE WHEN p.first_currency_code = :source THEN r.first_to_second ELSE r.second_to_first END AS text) AS rate,
-                   r.published_at AT TIME ZONE 'UTC' AS published_at,
-                   r.retrieved_at AT TIME ZONE 'UTC' AS retrieved_at
-            FROM currency_pair p
-            JOIN LATERAL (
-                SELECT first_to_second, second_to_first, published_at, retrieved_at
-                FROM exchange_rate
-                WHERE currency_pair_id = p.id
-                ORDER BY published_at DESC
-                LIMIT 1
-            ) r ON true
+        return $this->fetchQuotes(self::LATEST_QUOTES_SQL."\n".<<<'SQL'
             WHERE p.first_currency_code = :source OR p.second_currency_code = :source
             ORDER BY target_code
             SQL, $sourceCode);
     }
 
+    public function findLatestForPair(string $sourceCode, string $targetCode): ?ExchangeRateQuote
+    {
+        [$firstCode, $secondCode] = self::orderPair($sourceCode, $targetCode);
+
+        return $this->fetchQuotes(self::LATEST_QUOTES_SQL."\n".<<<'SQL'
+            WHERE p.first_currency_code = :first AND p.second_currency_code = :second
+            SQL, $sourceCode, ['first' => $firstCode, 'second' => $secondCode])[0] ?? null;
+    }
+
     /**
      * Returns quotes in ascending publication order, including both endpoints of the range.
+     * A null start includes all earlier publications.
      *
      * @return list<ExchangeRateQuote>
      */
-    public function findHistory(string $sourceCode, string $targetCode, \DateTimeImmutable $from, \DateTimeImmutable $to): array
+    public function findHistory(string $sourceCode, string $targetCode, ?\DateTimeImmutable $from, \DateTimeImmutable $to): array
     {
-        [$firstCode, $secondCode] = strcmp($sourceCode, $targetCode) < 0
-            ? [$sourceCode, $targetCode]
-            : [$targetCode, $sourceCode];
+        [$firstCode, $secondCode] = self::orderPair($sourceCode, $targetCode);
 
         return $this->fetchQuotes(<<<'SQL'
             SELECT CAST(:target AS text) AS target_code,
@@ -75,9 +86,17 @@ final readonly class ExchangeRateRepository
             'target' => $targetCode,
             'first' => $firstCode,
             'second' => $secondCode,
-            'from' => $from->format('Y-m-d H:i:s.uP'),
+            'from' => $from?->format('Y-m-d H:i:s.uP') ?? '-infinity',
             'to' => $to->format('Y-m-d H:i:s.uP'),
         ]);
+    }
+
+    /**
+     * @return array{string, string}
+     */
+    private static function orderPair(string $sourceCode, string $targetCode): array
+    {
+        return strcmp($sourceCode, $targetCode) < 0 ? [$sourceCode, $targetCode] : [$targetCode, $sourceCode];
     }
 
     /**

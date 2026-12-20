@@ -13,6 +13,7 @@ use App\Entity\ExchangeRate;
 use App\Repository\ExchangeRateRepository;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\Test\KernelTestCase;
 
 final class AmountConverterTest extends KernelTestCase
@@ -79,11 +80,28 @@ final class AmountConverterTest extends KernelTestCase
 
     public function testReverseConversionUsesThePublishedReverseRate(): void
     {
-        $results = $this->converter->convert('100.00', 'USD');
+        $results = $this->converter->convert('10000.00', 'USD');
 
         $this->assertSame(['EUR'], array_keys($results));
-        $this->assertSame('EUR 99.75', (string) $results['EUR']->amount);
+        $this->assertSame('EUR 9975.00', (string) $results['EUR']->amount);
         $this->assertSame('0.9975', $results['EUR']->quote->rate);
+    }
+
+    #[DataProvider('centBoundaries')]
+    public function testConversionRoundsAtHalfEvenCentBoundaries(string $amount, string $expected): void
+    {
+        $results = $this->converter->convert($amount, 'USD');
+
+        $this->assertSame($expected, (string) $results['EUR']->amount);
+    }
+
+    /** @return iterable<string, array{string, string}> */
+    public static function centBoundaries(): iterable
+    {
+        yield '5.975025 is above 5.975' => ['5.99', 'EUR 5.98'];
+        yield '5.985 ties toward the lower even cent' => ['6.00', 'EUR 5.98'];
+        yield '5.994975 is below 5.995' => ['6.01', 'EUR 5.99'];
+        yield '1.995 ties toward the higher even cent' => ['2.00', 'EUR 2.00'];
     }
 
     public function testMissingRatesGiveNoConversions(): void
