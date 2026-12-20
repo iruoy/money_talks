@@ -1,27 +1,72 @@
 # Money Talks
 
-## Run locally
+Money Talks converts amounts using the latest stored FloatRates quotes and
+charts the rate history collected by the application.
 
-You need PHP 8.5 with PHP-FPM and `pdo_pgsql`, Composer and the Symfony CLI.
+- [Install and run locally](#install-and-run-locally)
+- [Manage users, IP access and production settings](docs/operations.md)
+- [Set up password recovery](#password-recovery)
+- [Use the read-only API](#read-only-api)
+- [Update rates manually or run the scheduler](docs/operations.md#exchange-rate-synchronization)
+- [Run tests and quality checks](docs/operations.md#tests-and-quality-checks)
+- [Understand the architecture and trade-offs](docs/architecture.md)
 
-Run `symfony composer install` from the project root. Choose one of the following
-ways to run PostgreSQL 18.
+## Install and run locally
 
-- For **local PostgreSQL**, keep `.env` unchanged. Use `.env.local` to override
-  settings such as `DATABASE_URL` only if needed. To create the database,
-  run `symfony console doctrine:database:create --if-not-exists`.
-- For **Docker Compose**, run `docker compose up -d --wait` to start PostgreSQL
-  and Mailpit. Symfony CLI detects their connection settings automatically.
+Start from a fresh checkout and run the commands below from the project root.
+You need PHP 8.5 or later, PHP-FPM, the PHP PostgreSQL driver (`pdo_pgsql`),
+Composer, the Symfony CLI, Docker and Docker Compose. Install `make` for
+the test and quality commands. Composer checks the
+remaining PHP extension requirements. PostgreSQL 18 is used by the default
+Compose configuration. Internet access is needed to install dependencies,
+download the Tailwind executable and fetch exchange rates.
 
-Run the migrations, allow local connections, create the first user, build the
-CSS and start the application.
+```sh
+symfony composer install
+docker compose up -d --wait
+```
+
+Composer installs PHP dependencies and runs `importmap:install` to download
+frontend dependencies. Compose starts PostgreSQL and Mailpit. The Symfony CLI
+detects their connection settings when you use `symfony console` and
+`symfony serve`.
+
+The committed `.env` and `.env.dev` files provide development defaults. Put
+local overrides in the ignored `.env.local` file, not in committed files. Real
+environment variables take precedence. For example, set `DATABASE_URL` there
+if you use a separate database. Use a private `APP_SECRET` outside development;
+see [Sign-in security](#sign-in-security).
+
+Alternatively, use a local PostgreSQL 18 server instead of Compose. Configure
+`DATABASE_URL` in `.env.local` if its connection details differ from `.env`,
+and create the database with
+`symfony console doctrine:database:create --if-not-exists`.
+
+Run the migrations, allow local connections, create the first user, fetch
+exchange rates and build the CSS:
 
 ```sh
 symfony console doctrine:migrations:migrate --no-interaction --allow-no-migration
 symfony console app:allowed-ip:add 127.0.0.1
 symfony console app:allowed-ip:add ::1
 symfony console app:user:create alice
+symfony console app:exchange-rates:update
 symfony console tailwind:build
+```
+
+Replace `alice` with the desired username. Create the user in an interactive
+terminal and enter the password twice when prompted. The allowlist starts empty;
+add the actual client IP or network if accessing the app from another machine.
+The initial sync can exit with code `1` if some FloatRates feeds return
+invalid JSON. If the command reports imported publications, you can continue
+with `symfony console tailwind:build` and use the available rates. Check
+`var/log/dev.log` for rejected feeds and [retry the sync](docs/operations.md#exchange-rate-synchronization)
+later. A retry skips unchanged publications. Without any stored rates, you can
+sign in but cannot convert amounts.
+
+Start the application:
+
+```sh
 symfony serve
 ```
 
@@ -29,45 +74,8 @@ Open the URL printed by Symfony CLI and sign in with the username and password
 you chose. Press Ctrl+C to stop the server.
 If you used Docker, run `docker compose down` to stop the services and keep the data.
 
-## Manage application access
-
-The allowlist starts empty. Symfony returns HTTP 403 to unlisted clients before
-authentication, even if they have a session. The CLI remains available when the
-list is empty. Run the commands against the same environment as the application.
-
-Use an IPv4 or IPv6 address for one client, or a CIDR prefix for a network:
-
-```sh
-symfony console app:allowed-ip:add 192.0.2.0/24
-symfony console app:allowed-ip:list
-symfony console app:allowed-ip:remove 192.0.2.0/24
-```
-
-Behind a reverse proxy, set `SYMFONY_TRUSTED_PROXIES` to the addresses of
-your proxies (comma-separated) and `SYMFONY_TRUSTED_HEADERS` to the headers
-they set, for example `x-forwarded-for`. Make sure the proxy replaces untrusted
-forwarding headers. Allow the client addresses, not the proxy address.
-
-## Manage user accounts
-
-Run the commands against the same environment as the application:
-
-```sh
-symfony console app:user:create alice
-symfony console app:user:create bob --email=bob@example.com
-symfony console app:user:list
-symfony console app:user:change-email alice alice@example.com
-symfony console app:user:change-password alice
-symfony console app:user:delete alice
-```
-
-Create and change-password ask for the new password twice in a terminal.
-The prompts hide what you type. If the terminal cannot hide the input, the
-command stops. Do not pass passwords on the command line.
-Recovery email addresses are optional and must be unique regardless of case.
-Users sign in with their username, not their recovery email address.
-The list command prints usernames only. Delete defaults to no and only deletes
-the account when you answer `yes` or `y`.
+The web server does not refresh rates. For automatic updates every 12 hours,
+run the [scheduler worker](docs/operations.md#scheduler-worker) separately.
 
 ## Password recovery
 
@@ -80,7 +88,7 @@ symfony console doctrine:migrations:migrate --no-interaction --allow-no-migratio
 
 An account needs a recovery email address to receive a reset link. An
 administrator can add or update the optional, case-insensitively unique address
-with the user commands above. For an account without a recovery address, an
+with the [user commands](docs/operations.md#users). For an account without a recovery address, an
 administrator can change the password with `app:user:change-password`. Users
 still sign in with their username.
 
@@ -100,7 +108,7 @@ symfony console messenger:consume async
 ```
 
 For local Docker testing, start the services and application as described in
-**Run locally**, set `DEFAULT_URI` in `.env.local` to the URL printed by
+[Install and run locally](#install-and-run-locally), set `DEFAULT_URI` in `.env.local` to the URL printed by
 `symfony serve`, and start the worker in another terminal. Symfony CLI detects
 the Docker Mailpit transport. Find the Mailpit web interface port with
 `docker compose port mailer 8025` and open the reported address in a browser.
@@ -136,49 +144,11 @@ Symfony limits failed sign-ins to five per minute for a username and client
 IP, and 25 per minute across usernames for that IP. IPv6 addresses share
 limits within a /64 network.
 
-## Update exchange rates
-
-Run the database migrations, then synchronize the available FloatRates feeds:
-
-```sh
-symfony console app:exchange-rates:update
-```
-
-`FLOATRATES_ORIGIN` defaults to `https://www.floatrates.com`. To use another
-origin, set an HTTPS URL with no path or port. `LOCK_DSN` defaults to `flock`,
-which prevents overlapping runs on the same host when they share the lock
-directory. If the command can run on multiple hosts, configure each to use
-the same non-expiring lock store, such as a shared PostgreSQL advisory lock
-backend (`postgresql+advisory://...`).
-
-The command reports counts for imported (new or updated pair publications),
-skipped (publications already stored without changes), and failed (discovery,
-download, validation, or storage failures). Exit code `0` means no failures,
-even if nothing was imported. Exit code `1` means the run failed or had partial
-failures, which are recorded in the application logs. Exit code `75` means
-another run holds the lock and this run did not start.
-
-### Automatic synchronization worker
-
-Run a long-lived worker:
-
-```sh
-symfony console messenger:consume scheduler_exchange_rates
-```
-
-The schedule dispatches `App\Message\SynchronizeExchangeRates` every 12 hours
-starting from when the worker starts. Restarting the worker resets the interval;
-missed runs are not replayed. Keep one scheduler worker running and use a process
-manager to restart it if it exits. The worker shares the command's nonblocking lock.
-A lock conflict, a synchronization error, or a nonzero failed count is logged
-and reported to Messenger as a failed message. Inspect the schedule with `symfony console debug:scheduler` and handler registration with
-`symfony console debug:messenger`.
-
 ## Read-only API
 
 The API uses the application's signed-in session and IP allowlist. Add the
-client IP as described in **Manage application access**, start the app, and
-sign in through the browser as described in **Run locally**. From the signed-in
+client IP to the [allowlist](docs/operations.md#ip-allowlist), start the app, and
+sign in through the browser as described in [Install and run locally](#install-and-run-locally). From the signed-in
 page, open the browser developer console and run a same-origin request:
 
 ```js
@@ -267,14 +237,7 @@ To update daisyUI, replace the file with `daisyui.mjs` from the chosen
 [daisyUI v5 release](https://github.com/saadeghi/daisyui/releases) and update
 the version here.
 
-For production, build the CSS before compiling AssetMapper assets. Clear the
-production cache so AssetMapper does not reuse an older stylesheet:
-
-```sh
-symfony console tailwind:build --minify --env=prod
-symfony console cache:clear --no-warmup --env=prod
-symfony console asset-map:compile --env=prod
-```
+For production, follow the [asset build steps](docs/operations.md#production-configuration).
 
 If you compile assets locally, remove the generated `public/assets/` and
 `var/assets/` directories before returning to development. Otherwise the server
@@ -319,28 +282,9 @@ and set your browser’s automatic proxy configuration URL to
 `http://127.0.0.1:7080/proxy.pac`. If needed, run `symfony server:ca:install`
 to trust Symfony’s local certificate authority.
 
-## Run tests
-
-Build the Tailwind stylesheet for tests that render pages. Create and migrate
-the test database before running database tests:
-
-```sh
-symfony console tailwind:build
-symfony console doctrine:database:create --env=test --if-not-exists
-symfony console doctrine:migrations:migrate --env=test --no-interaction
-make test
-```
-
-To validate service wiring, configuration, templates and the migrated test schema:
-
-```sh
-symfony console lint:container --env=test
-symfony console lint:yaml config/ --env=test
-symfony console lint:twig templates/ --env=test
-symfony console doctrine:schema:validate --env=test
-```
-
 ## Make commands
+
+Before `make test`, [prepare the test database](docs/operations.md#tests-and-quality-checks).
 
 | Command | Purpose |
 | --- | --- |
