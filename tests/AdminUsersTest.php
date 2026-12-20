@@ -8,6 +8,7 @@ use App\Entity\AllowedIp;
 use App\Entity\User;
 use App\Repository\UserRepository;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\UX\LiveComponent\Test\InteractsWithLiveComponents;
@@ -32,6 +33,7 @@ final class AdminUsersTest extends WebTestCase
         $this->manager->persist(new AllowedIp('192.0.2.68'));
         $this->manager->flush();
         $this->live = $this->createLiveComponent('Admin:Users', client: $client)->actingAs($this->admin);
+        $client->catchExceptions(true);
     }
 
     protected function tearDown(): void
@@ -54,7 +56,7 @@ final class AdminUsersTest extends WebTestCase
         self::assertSelectorCount(1, 'tbody tr');
         $this->live->set('search', 'admin68');
         self::assertSelectorTextContains('tbody', 'Administrator');
-        self::assertStringNotContainsString('never-show-this-hash', (string) $this->live->render());
+        $this->assertStringNotContainsString('never-show-this-hash', (string) $this->live->render());
     }
 
     public function testCreateEditDelete(): void
@@ -66,39 +68,39 @@ final class AdminUsersTest extends WebTestCase
         $fields = ['username' => 'member68', 'password' => 'new-user-secret', 'active' => '1', 'email' => 'Member68@example.com'];
         $this->live->call('save', ['fields' => $fields]);
         self::assertSelectorTextContains('[role="alert"]', 'CSRF');
-        self::assertStringNotContainsString('new-user-secret', (string) $this->live->render());
+        $this->assertStringNotContainsString('new-user-secret', (string) $this->live->render());
         $this->submit($fields);
         self::assertSelectorTextContains('tbody', 'member68@example.com');
         $user = $users->findOneBy(['username' => 'member68']);
-        self::assertInstanceOf(User::class, $user);
-        self::assertTrue($hasher->isPasswordValid($user, 'new-user-secret'));
+        $this->assertInstanceOf(User::class, $user);
+        $this->assertTrue($hasher->isPasswordValid($user, 'new-user-secret'));
         $id = $user->getId();
         $this->live->call('create');
         $this->submit(['username' => 'other68', 'email' => 'MEMBER68@example.com'] + $fields);
         self::assertSelectorTextContains('[role="alert"]', 'recovery email address is already in use');
-        self::assertStringNotContainsString('new-user-secret', (string) $this->live->render());
+        $this->assertStringNotContainsString('new-user-secret', (string) $this->live->render());
         $this->live->call('edit', ['id' => $id]);
-        self::assertStringNotContainsString((string) $user->getPassword(), (string) $this->live->render());
+        $this->assertStringNotContainsString((string) $user->getPassword(), (string) $this->live->render());
         $this->submit(['username' => 'renamed68', 'email' => '', 'password' => '', 'admin' => '1', 'confirm' => '1']);
         self::assertSelectorTextContains('tbody', 'Inactive');
         $renamed = $users->findOneBy(['username' => 'renamed68']);
-        self::assertInstanceOf(User::class, $renamed);
-        self::assertTrue($hasher->isPasswordValid($renamed, 'new-user-secret'));
-        self::assertContains('ROLE_ADMIN', $renamed->getRoles());
-        self::assertNull($renamed->getEmail());
+        $this->assertInstanceOf(User::class, $renamed);
+        $this->assertTrue($hasher->isPasswordValid($renamed, 'new-user-secret'));
+        $this->assertContains('ROLE_ADMIN', $renamed->getRoles());
+        $this->assertNull($renamed->getEmail());
         $this->live->call('edit', ['id' => $id]);
         $this->submit(['username' => 'renamed68', 'password' => 'changed-secret', 'active' => '1', 'confirm' => '1']);
         $updated = $users->findOneBy(['username' => 'renamed68']);
-        self::assertInstanceOf(User::class, $updated);
-        self::assertTrue($hasher->isPasswordValid($updated, 'changed-secret'));
-        self::assertTrue($updated->isActive());
-        self::assertNotContains('ROLE_ADMIN', $updated->getRoles());
+        $this->assertInstanceOf(User::class, $updated);
+        $this->assertTrue($hasher->isPasswordValid($updated, 'changed-secret'));
+        $this->assertTrue($updated->isActive());
+        $this->assertNotContains('ROLE_ADMIN', $updated->getRoles());
         $this->live->call('confirmDelete', ['id' => $id]);
         $this->submit([]);
         self::assertSelectorTextContains('[role="alert"]', 'Confirm this action');
         $this->submit(['confirm' => '1']);
         self::assertSelectorTextNotContains('tbody', 'renamed68');
-        self::assertNull($users->findOneBy(['username' => 'renamed68']));
+        $this->assertNull($users->findOneBy(['username' => 'renamed68']));
     }
 
     public function testDuplicateAndAccessGuards(): void
@@ -106,7 +108,7 @@ final class AdminUsersTest extends WebTestCase
         $this->live->call('create');
         $this->submit(['username' => 'admin68', 'password' => 'not-in-state']);
         self::assertSelectorTextContains('[role="alert"]', 'already in use');
-        self::assertStringNotContainsString('not-in-state', (string) $this->live->render());
+        $this->assertStringNotContainsString('not-in-state', (string) $this->live->render());
         $this->live->call('edit', ['id' => $this->admin->getId()]);
         $fields = ['username' => 'admin68', 'confirm' => '1'];
         $this->submit($fields);
@@ -116,12 +118,55 @@ final class AdminUsersTest extends WebTestCase
         $this->live->call('confirmDelete', ['id' => $this->admin->getId()]);
         $this->submit(['confirm' => '1']);
         self::assertSelectorTextContains('[role="alert"]', 'delete your own');
+        $this->manager->clear();
+        $admin = $this->manager->find(User::class, $this->admin->getId());
+        $this->assertInstanceOf(User::class, $admin);
+        $this->assertTrue($admin->isActive());
+        $this->assertContains('ROLE_ADMIN', $admin->getRoles());
+    }
+
+    #[TestWith(['roles', '[]'], 'administrator role revoked')]
+    #[TestWith(['active', 'false'], 'account disabled')]
+    public function testLossOfAccessBlocksAnOpenForm(string $column, string $value): void
+    {
+        $this->live->call('create');
+        $this->manager->getConnection()->update('"user"', [$column => $value], ['id' => $this->admin->getId()]);
+        $this->submit(['username' => 'new-admin', 'password' => 'unused', 'admin' => '1', 'active' => '1']);
+        self::assertResponseRedirects('/login');
+        $this->assertNull($this->manager->getRepository(User::class)->findOneBy(['username' => 'new-admin']));
+    }
+
+    public function testDeleteRequiresATokenForThatAccountAndOperation(): void
+    {
+        $member = (new User())->setUsername('delete-target')->setPassword('unused');
+        $this->manager->persist($member);
+        $this->manager->flush();
+        $target = ['id' => $member->getId()];
+        $this->live->call('edit', $target);
+        $editToken = $this->formToken();
+        $this->live->call('confirmDelete', ['id' => $this->admin->getId()]);
+        $otherToken = $this->formToken();
+        $this->live->call('confirmDelete', $target);
+        foreach ([$editToken, $otherToken] as $token) {
+            $this->live->call('save', ['fields' => ['_token' => $token, 'confirm' => '1']]);
+            self::assertSelectorTextContains('[role="alert"]', 'CSRF');
+        }
+        $this->manager->clear();
+        $this->assertInstanceOf(User::class, $this->manager->find(User::class, $member->getId()));
+    }
+
+    private function formToken(): string
+    {
+        $token = $this->live->render()->crawler()->filter('input[name="_token"]')->attr('value');
+        $this->assertNotNull($token);
+
+        return $token;
     }
 
     /** @param array<string, string> $fields */
     private function submit(array $fields): void
     {
-        $fields['_token'] = $this->live->render()->crawler()->filter('input[name="_token"]')->attr('value');
+        $fields['_token'] = $this->formToken();
         $this->live->call('save', ['fields' => $fields]);
     }
 }

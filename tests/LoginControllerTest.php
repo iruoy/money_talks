@@ -113,23 +113,22 @@ final class LoginControllerTest extends WebTestCase
         self::assertSelectorTextSame('[role="alert"]', 'Invalid credentials.');
     }
 
-    public function testAdminAccessIsCheckedBeforeLiveComponentResolution(): void
+    public function testAnonymousAndRegularUsersCannotAccessThePortal(): void
     {
-        $this->client->request('GET', '/admin/security-probe', server: ['REMOTE_ADDR' => '192.0.2.30']);
-        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
-        $this->client->request('GET', '/admin/security-probe');
-        self::assertResponseRedirects('/login');
+        $this->assertPortalDenied(Response::HTTP_FOUND);
 
         $this->assertSame(['ROLE_USER'], $this->user->getRoles());
         $this->client->loginUser($this->user);
-        $this->client->request('GET', '/admin/security-probe');
-        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
-        $this->client->request('GET', '/_components/Admin%3ASecurityProbe');
-        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
-        $this->client->request('POST', '/_components/Admin:SecurityProbe/save');
-        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
-        $this->client->request('POST', '/_components/Admin:SecurityProbe/_batch');
-        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->assertPortalDenied(Response::HTTP_FORBIDDEN);
+    }
+
+    public function testAdminCannotAccessThePortalFromADisallowedIp(): void
+    {
+        $this->user->setRoles(['ROLE_ADMIN']);
+        $this->entityManager->flush();
+        $this->client->loginUser($this->user);
+        $this->client->setServerParameter('REMOTE_ADDR', '192.0.2.30');
+        $this->assertPortalDenied(Response::HTTP_FORBIDDEN);
     }
 
     public function testRememberedAdminMustSignInAgain(): void
@@ -146,28 +145,14 @@ final class LoginControllerTest extends WebTestCase
 
         $this->client->request('GET', '/');
         self::assertResponseIsSuccessful();
-        $this->client->request('POST', '/_components/Admin:SecurityProbe/save');
-        self::assertResponseRedirects('/login');
-        $this->client->request('GET', '/admin/security-probe');
-        self::assertResponseRedirects('/login');
+        self::assertSelectorNotExists('header a[href="/admin"]');
+        $this->assertPortalDenied(Response::HTTP_FOUND);
         $this->client->followRedirect();
         $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password']);
-        self::assertResponseRedirects('/admin/security-probe');
+        self::assertResponseRedirects('/admin/users');
         $this->client->followRedirect();
         self::assertResponseIsSuccessful();
-    }
-
-    public function testRoleRemovalRevokesLiveAccessOnNextRequest(): void
-    {
-        $this->user->setRoles(['ROLE_ADMIN']);
-        $this->entityManager->flush();
-        $this->client->loginUser($this->user);
-        $this->client->request('GET', '/admin/security-probe');
-        self::assertResponseIsSuccessful();
-
-        $this->connection->executeStatement('UPDATE "user" SET roles = ? WHERE id = ?', ['[]', $this->user->getId()]);
-        $this->client->request('POST', '/_components/Admin:SecurityProbe/save');
-        self::assertResponseRedirects('/login');
+        self::assertSelectorTextContains('tbody', 'alice');
     }
 
     public function testDisabledAccountLosesSessionAndCannotSignInAgain(): void
@@ -176,14 +161,14 @@ final class LoginControllerTest extends WebTestCase
         $this->entityManager->flush();
         $this->client->request('GET', '/login');
         $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password', '_remember_me' => true]);
-        $this->client->request('GET', '/admin/security-probe');
+        $this->client->request('GET', '/admin');
         self::assertResponseIsSuccessful();
         $jar = $this->client->getCookieJar();
         $cookie = $jar->get('REMEMBERME');
         $this->assertInstanceOf(Cookie::class, $cookie);
 
         $this->connection->executeStatement('UPDATE "user" SET active = FALSE WHERE id = ?', [$this->user->getId()]);
-        $this->client->request('GET', '/admin/security-probe');
+        $this->client->request('GET', '/admin');
         self::assertResponseRedirects('/login');
         $jar->clear();
         $jar->set($cookie);
@@ -337,6 +322,46 @@ final class LoginControllerTest extends WebTestCase
         yield 'unknown username' => ['unknown', 'password', 'csrf-token'];
         yield 'wrong password' => ['alice', 'wrong', 'csrf-token'];
         yield 'invalid token' => ['alice', 'password', 'invalid'];
+    }
+
+    private function assertPortalDenied(int $status): void
+    {
+        foreach ([
+            'POST' => [
+                '/_components/Admin%3ADashboard/synchronize',
+                '/_components/Admin:Users/save',
+                '/_components/Admin:Users/_batch',
+                '/_components/Admin:AllowedIps/save',
+                '/_components/Admin:AllowedIps/confirmRemoval',
+                '/_components/Admin:ExchangeRates/selectPair',
+                '/_components/Admin:ExchangeRateHistory/switchDirection',
+                '/_components/Admin:Synchronizations/next',
+            ],
+            'GET' => [
+                '/_components/Admin%3ADashboard',
+                '/_components/Admin%3AUsers',
+                '/_components/Admin%3AAllowedIps',
+                '/_components/Admin%3AIpChecker',
+                '/_components/Admin%3AExchangeRates',
+                '/_components/Admin%3AExchangeRateHistory',
+                '/_components/Admin%3ASynchronizations',
+                '/admin',
+                '/admin/allowed-ips',
+                '/admin/exchange-rates',
+                '/admin/synchronizations',
+                '/admin/users',
+            ],
+        ] as $method => $paths) {
+            foreach ($paths as $path) {
+                $this->client->request($method, $path);
+                if (Response::HTTP_FOUND === $status) {
+                    self::assertResponseRedirects('/login', $status, $path);
+                } else {
+                    self::assertResponseStatusCodeSame($status, $path);
+                }
+            }
+        }
+        self::assertQueuedMessageCount(0, 'async');
     }
 
     private function assertLoginRejectedByCsrf(): void

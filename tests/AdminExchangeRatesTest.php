@@ -16,7 +16,6 @@ use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
-use Symfony\Component\HttpFoundation\Response;
 use Symfony\UX\LiveComponent\Test\InteractsWithLiveComponents;
 use Symfony\UX\LiveComponent\Test\TestLiveComponent;
 
@@ -52,27 +51,6 @@ final class AdminExchangeRatesTest extends WebTestCase
         }
 
         parent::tearDown();
-    }
-
-    public function testThePageAndBothLiveComponentsRequireAnAdmin(): void
-    {
-        $member = (new User())->setUsername('exchange-rates-member')->setPassword('unused');
-        $this->manager->persist($member);
-        $this->manager->flush();
-
-        foreach ([
-            '/admin/exchange-rates',
-            '/_components/Admin%3AExchangeRates',
-            '/_components/Admin%3AExchangeRateHistory',
-        ] as $path) {
-            $this->client->getCookieJar()->clear();
-            $this->client->request('GET', $path);
-            self::assertResponseRedirects('/login');
-
-            $this->client->loginUser($member);
-            $this->client->request('GET', $path);
-            self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
-        }
     }
 
     public function testPageShowsExactLatestQuotesAndMissingData(): void

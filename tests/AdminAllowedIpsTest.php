@@ -101,11 +101,11 @@ final class AdminAllowedIpsTest extends WebTestCase
         self::assertSelectorTextContains('tbody', '192.0.2.0/24');
         $this->live->set('address', '192.0.2.17')->call('save');
         self::assertSelectorTextContains('tbody', '192.0.2.17');
+        $this->live->call('addCurrentIp');
         $this->client->setServerParameter('REMOTE_ADDR', '192.0.2.18');
-        $this->live->refresh();
+        $this->live->call('save');
         self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
-        $this->client->request('GET', '/admin/allowed-ips');
-        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->assertSame(['192.0.2.17'], $this->connection->fetchFirstColumn('SELECT address FROM allowed_ip'));
     }
 
     public function testCurrentIpIsResolvedAgainAtSaveAndPermitsRemovingOverlappingSubnet(): void

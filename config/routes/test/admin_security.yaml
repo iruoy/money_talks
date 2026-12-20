@@ -1,3 +1,0 @@
-test_admin_security:
-    path: /admin/security-probe
-    controller: App\Controller\SecurityController::home
