@@ -55,6 +55,21 @@ final readonly class FloatRatesClient
         return new FloatRatesFetchResult($bodies, $errors);
     }
 
+    public function fetchHistory(string $source, \DateTimeImmutable $date): FloatRatesHistory
+    {
+        $path = '/historical-exchange-rates.html?'.http_build_query([
+            'currency_date' => $date->format('Y-m-d'),
+            'base_currency_code' => $source,
+            'format_type' => 'xml',
+        ]);
+        $result = $this->downloadBatch([$source => $path], 'text/xml');
+        if (isset($result->errors[$source])) {
+            throw new \RuntimeException('Could not download FloatRates history: '.$result->errors[$source]);
+        }
+
+        return FloatRatesHistory::fromXml($result->bodies[$source], $source, $date);
+    }
+
     /**
      * @return array<string, string>
      */

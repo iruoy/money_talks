@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Repository;
 
+use App\ExchangeRate\FloatRates\FloatRatesHistory;
 use Doctrine\DBAL\Connection;
 use Psr\Log\LoggerInterface;
 
@@ -51,6 +52,35 @@ final readonly class ExchangeRateImport
 
             return $imported;
         });
+    }
+
+    public function storeHistory(FloatRatesHistory $history, \DateTimeImmutable $retrievedAt): int
+    {
+        // Historical XML has less precision than daily JSON. Only fill empty UTC days before a newer quote.
+        return (int) $this->connection->executeStatement(<<<'SQL'
+            INSERT INTO exchange_rate (
+                currency_pair_id, published_at, retrieved_at, first_to_second, second_to_first, first_direct, second_direct
+            )
+            SELECT p.id, :published, :retrieved,
+                   CASE WHEN p.first_currency_code = :source THEN q.rate ELSE q.inverse END,
+                   CASE WHEN p.first_currency_code = :source THEN q.inverse ELSE q.rate END,
+                   p.first_currency_code = :source, p.second_currency_code = :source
+            FROM jsonb_to_recordset(:quotes) AS q(target text, rate numeric, inverse numeric)
+            JOIN currency_pair p ON p.first_currency_code = LEAST(:source, q.target COLLATE "C")
+                                AND p.second_currency_code = GREATEST(:source, q.target COLLATE "C")
+            WHERE EXISTS (
+                SELECT FROM exchange_rate WHERE currency_pair_id = p.id AND published_at >= :tomorrow
+            ) AND NOT EXISTS (
+                SELECT FROM exchange_rate WHERE currency_pair_id = p.id AND published_at >= :published AND published_at < :tomorrow
+            )
+            ON CONFLICT DO NOTHING
+            SQL, [
+            'quotes' => json_encode($history->quotes, \JSON_THROW_ON_ERROR),
+            'source' => $history->source,
+            'published' => $history->publishedAt->format('c'),
+            'tomorrow' => $history->publishedAt->modify('+1 day')->format('c'),
+            'retrieved' => $retrievedAt->format('Y-m-d H:i:s.uP'),
+        ]);
     }
 
     private function storeBatch(string $json, \DateTimeImmutable $retrievedAt): int
