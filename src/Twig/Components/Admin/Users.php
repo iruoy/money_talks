@@ -19,24 +19,24 @@ use Symfony\Component\Form\FormView;
 use Symfony\Component\Security\Core\Exception\AccessDeniedException;
 use Symfony\Component\Validator\Constraints\IsTrue;
 use Symfony\Component\Validator\Constraints\NotBlank;
+use Symfony\Contracts\Translation\TranslatorInterface;
 use Symfony\UX\LiveComponent\Attribute\AsLiveComponent;
 use Symfony\UX\LiveComponent\Attribute\LiveAction;
 use Symfony\UX\LiveComponent\Attribute\LiveArg;
 use Symfony\UX\LiveComponent\Attribute\LiveProp;
 use Symfony\UX\LiveComponent\DefaultActionTrait;
+use Symfony\UX\Pagination\LiveComponent\ComponentWithPaginationTrait;
+use Symfony\UX\Pagination\PaginationBuilder;
+use Symfony\UX\Pagination\PaginatorInterface;
 
 #[AsLiveComponent('Admin:Users')]
 final class Users
 {
+    use ComponentWithPaginationTrait;
     use DefaultActionTrait;
 
-    private const int PAGE_SIZE = 10;
-
-    #[LiveProp(writable: true, onUpdated: 'resetPage')]
+    #[LiveProp(writable: true, onUpdated: 'resetPage', url: true)]
     public string $search = '';
-
-    #[LiveProp]
-    public int $page = 1;
 
     #[LiveProp]
     public ?string $operation = null;
@@ -52,40 +52,31 @@ final class Users
 
     public function __construct(
         private readonly UserRepository $users,
+        private readonly PaginatorInterface $paginator,
         private readonly AccountManager $accounts,
         private readonly FormFactoryInterface $forms,
         private readonly Security $security,
+        private readonly TranslatorInterface $translator,
     ) {
     }
 
-    public function resetPage(): void
-    {
-        $this->page = 1;
-    }
-
-    #[LiveAction]
-    public function goTo(#[LiveArg] int $page): void
+    public function setPage(int $page): void
     {
         $this->page = max(1, $page);
     }
 
-    /** @return array{users: list<User>, page: int, pages: int} */
-    public function getResults(): array
+    protected function createPagination(): PaginationBuilder
     {
         $query = $this->users->createQueryBuilder('u');
         if ('' !== trim($this->search)) {
             $query->where('LOCATE(LOWER(:search), LOWER(u.username)) > 0')
                 ->setParameter('search', trim($this->search));
         }
-        $total = (int) (clone $query)->select('COUNT(u.id)')->getQuery()->getSingleScalarResult();
-        $pages = max(1, (int) ceil($total / self::PAGE_SIZE));
-        $page = min($this->page, $pages);
-        $users = $query->orderBy('u.username', \SortDirection::Ascending)
-            ->setFirstResult(($page - 1) * self::PAGE_SIZE)
-            ->setMaxResults(self::PAGE_SIZE)
-            ->getQuery()->getResult();
 
-        return ['users' => $users, 'page' => $page, 'pages' => $pages];
+        return $this->paginator->query($query->orderBy('u.username', \SortDirection::Ascending))
+            ->perPage(10)
+            ->discardQueryString()
+            ->queryParameters('' === $this->search ? [] : ['search' => $this->search]);
     }
 
     #[LiveAction]
@@ -138,7 +129,7 @@ final class Users
 
         $user = $this->getTarget();
         if ('create' !== $this->operation && !$user instanceof User) {
-            $this->error = 'User account not found.';
+            $this->error = $this->translator->trans('User account not found.');
             $this->cancel();
 
             return;
@@ -146,7 +137,7 @@ final class Users
 
         foreach ($fields as $name => $value) {
             if (!\is_string($value) || (in_array($name, ['active', 'admin', 'confirm'], true) && '1' !== $value)) {
-                $this->error = 'Invalid account details.';
+                $this->error = $this->translator->trans('Invalid account details.');
 
                 return;
             }
@@ -176,8 +167,11 @@ final class Users
                 $this->notice = 'User updated.';
             }
             $this->cancel();
+            if ($this->page > 1 && $this->getPagination()->isOutOfRange()) {
+                $this->previousPage();
+            }
         } catch (\InvalidArgumentException $exception) {
-            $this->error = $exception->getMessage();
+            $this->error = $this->translator->trans($exception->getMessage());
         }
     }
 
@@ -213,10 +207,9 @@ final class Users
                     'data' => null === $this->retry ? $user?->isActive() ?? true : isset($this->retry['active']),
                     'required' => false,
                 ]);
-        }
-        if ($user instanceof User) {
+        } else {
             $builder->add('confirm', CheckboxType::class, [
-                'label' => 'delete' === $this->operation ? 'Confirm permanent deletion' : 'Confirm account changes',
+                'label' => 'Confirm permanent deletion',
                 'constraints' => [new IsTrue(message: 'Confirm this action to continue.')],
             ]);
         }

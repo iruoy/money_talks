@@ -7,27 +7,8 @@ namespace App\Repository;
 use App\Entity\ExchangeRate;
 use App\ReadModel\ExchangeRateQuote;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\ParameterType;
+use Doctrine\DBAL\Query\QueryBuilder;
 
-/**
- * @phpstan-type CurrencyRow array{code: string, name: string}
- * @phpstan-type LatestPairRow array{
- *     first_code: string,
- *     second_code: string,
- *     first_to_second: ?string,
- *     second_to_first: ?string,
- *     published_at: ?string,
- *     retrieved_at: ?string
- * }
- * @phpstan-type LatestPair array{
- *     firstCode: string,
- *     secondCode: string,
- *     forward: ?string,
- *     reverse: ?string,
- *     publishedAt: ?\DateTimeImmutable,
- *     retrievedAt: ?\DateTimeImmutable
- * }
- */
 final readonly class ExchangeRateRepository
 {
     private const string LATEST_OBSERVATION_SQL = <<<'SQL'
@@ -37,7 +18,7 @@ final readonly class ExchangeRateRepository
             WHERE currency_pair_id = p.id
             ORDER BY published_at DESC
             LIMIT 1
-        ) r ON true
+        )
         SQL;
 
     private const string LATEST_QUOTES_SQL = <<<'SQL'
@@ -47,7 +28,7 @@ final readonly class ExchangeRateRepository
                r.retrieved_at AT TIME ZONE 'UTC' AS retrieved_at
         FROM currency_pair p
         JOIN
-        SQL.' '.self::LATEST_OBSERVATION_SQL;
+        SQL.' '.self::LATEST_OBSERVATION_SQL.' r ON true';
 
     public function __construct(private Connection $connection)
     {
@@ -86,75 +67,72 @@ final readonly class ExchangeRateRepository
             SQL, $sourceCode, ['first' => $firstCode, 'second' => $secondCode])[0] ?? null;
     }
 
-    /** @return list<CurrencyRow> */
-    public function findCurrencyPage(int $limit, int $offset): array
+    public function currenciesQuery(): QueryBuilder
     {
-        /** @var list<CurrencyRow> $rows */
-        $rows = $this->connection->fetchAllAssociative(
-            'SELECT code, name FROM currency ORDER BY code LIMIT :limit OFFSET :offset',
-            ['limit' => $limit, 'offset' => $offset],
-            ['limit' => ParameterType::INTEGER, 'offset' => ParameterType::INTEGER],
-        );
-
-        return $rows;
+        return $this->connection->createQueryBuilder()
+            ->select('code', 'name')
+            ->from('currency')
+            ->orderBy('code');
     }
 
     /**
-     * Includes stored pairs without any quotes. The two quotes come from the same observation.
+     * Limit the pairs before looking up each pair's latest observation.
      *
-     * @return list<LatestPair>
+     * @return list<array<string, mixed>>
      */
-    public function findLatestPairPage(string $search, int $limit, int $offset): array
+    public function findLatestPairPage(string $search, int $offset, int $limit): array
     {
-        $params = ['limit' => $limit, 'offset' => $offset];
-        $search = strtoupper(trim($search));
-        $filter = '';
-        if ('' !== $search) {
-            if (1 !== preg_match('/\A([A-Z]{1,3})(?:[\s\/-]+([A-Z]{1,3}))?\z/', $search, $matches)) {
-                return [];
-            }
+        $pairs = $this->pairsQuery($search)
+            ->select('p.id', 'p.first_currency_code', 'p.second_currency_code')
+            ->orderBy('p.first_currency_code')
+            ->addOrderBy('p.second_currency_code')
+            ->setFirstResult($offset)
+            ->setMaxResults($limit);
 
-            $params['first'] = $matches[1].'%';
-            $filter = 'WHERE (first_currency_code LIKE :first OR second_currency_code LIKE :first)';
-            if (isset($matches[2])) {
-                $params['second'] = $matches[2].'%';
-                $filter = <<<'SQL'
-                    WHERE (first_currency_code LIKE :first AND second_currency_code LIKE :second)
-                       OR (first_currency_code LIKE :second AND second_currency_code LIKE :first)
-                    SQL;
-            }
+        return $this->connection->createQueryBuilder()
+            ->with('pair_page', $pairs)
+            ->select('p.first_currency_code', 'p.second_currency_code', 'r.first_to_second', 'r.second_to_first', 'r.published_at', 'r.retrieved_at')
+            ->from('pair_page', 'p')
+            ->leftJoin('p', self::LATEST_OBSERVATION_SQL, 'r', 'true')
+            ->orderBy('p.first_currency_code')
+            ->addOrderBy('p.second_currency_code')
+            ->setParameters($pairs->getParameters(), $pairs->getParameterTypes())
+            ->executeQuery()
+            ->fetchAllAssociative();
+    }
+
+    public function countPairs(string $search): int
+    {
+        $count = $this->pairsQuery($search)->select('COUNT(*)')->fetchOne();
+        if (!is_numeric($count)) {
+            throw new \UnexpectedValueException('Expected a currency pair count.');
         }
 
-        /** @var list<LatestPairRow> $rows */
-        $rows = $this->connection->fetchAllAssociative(<<<SQL
-            SELECT p.first_currency_code AS first_code, p.second_currency_code AS second_code,
-                   CAST(r.first_to_second AS text) AS first_to_second,
-                   CAST(r.second_to_first AS text) AS second_to_first,
-                   r.published_at AT TIME ZONE 'UTC' AS published_at,
-                   r.retrieved_at AT TIME ZONE 'UTC' AS retrieved_at
-            FROM (
-                SELECT id, first_currency_code, second_currency_code
-                FROM currency_pair
-                $filter
-                ORDER BY first_currency_code, second_currency_code
-                LIMIT :limit OFFSET :offset
-            ) p
-            LEFT JOIN
-            SQL.' '.self::LATEST_OBSERVATION_SQL."\nORDER BY first_code, second_code",
-            $params,
-            ['limit' => ParameterType::INTEGER, 'offset' => ParameterType::INTEGER],
-        );
+        return (int) $count;
+    }
 
-        $utc = new \DateTimeZone('UTC');
+    private function pairsQuery(string $search): QueryBuilder
+    {
+        $query = $this->connection->createQueryBuilder()->from('currency_pair', 'p');
+        $search = strtoupper(trim($search));
+        if ('' === $search) {
+            return $query;
+        }
 
-        return array_map(static fn (array $row): array => [
-            'firstCode' => $row['first_code'],
-            'secondCode' => $row['second_code'],
-            'forward' => $row['first_to_second'],
-            'reverse' => $row['second_to_first'],
-            'publishedAt' => null === $row['published_at'] ? null : new \DateTimeImmutable($row['published_at'], $utc),
-            'retrievedAt' => null === $row['retrieved_at'] ? null : new \DateTimeImmutable($row['retrieved_at'], $utc),
-        ], $rows);
+        if (1 !== preg_match('/\A([A-Z]{1,3})(?:[\s\/-]+([A-Z]{1,3}))?\z/', $search, $matches)) {
+            return $query->where('FALSE');
+        }
+
+        $query->setParameter('first', $matches[1].'%');
+        if (!isset($matches[2])) {
+            return $query->where('p.first_currency_code LIKE :first OR p.second_currency_code LIKE :first');
+        }
+
+        return $query->where(<<<'SQL'
+            (p.first_currency_code LIKE :first AND p.second_currency_code LIKE :second)
+            OR (p.first_currency_code LIKE :second AND p.second_currency_code LIKE :first)
+            SQL)
+            ->setParameter('second', $matches[2].'%');
     }
 
     /**

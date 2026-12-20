@@ -1,75 +1,84 @@
-<div {{ attributes.defaults({class: 'space-y-4'}) }}>
-    <div class="flex flex-wrap items-center justify-between gap-2">
-        <p>{{ 'Your current IP address:'|trans }} <code>{{ this.currentIp }}</code></p>
-        <twig:Button variant="outline" data-action="live#action" data-live-action-param="addCurrentIp">
-            {{ 'Add my current IP'|trans }}
-        </twig:Button>
-    </div>
+<div {{ attributes.defaults({class: 'space-y-5'}) }}>
+    {% set currentIp = this.currentIp %}
+    {% set entries = this.entries %}
     {% if error %}
         <twig:Alert color="error">{{ error|trans }}</twig:Alert>
     {% elseif notice %}
         <twig:Alert color="success">{{ notice|trans }}</twig:Alert>
     {% endif %}
-    <twig:Card variant="border">
+    <twig:Card>
         <twig:Card:Body>
             {% if removing %}
-                <p>{{ 'Remove %address% from the allowlist?'|trans({'%address%': original}) }}</p>
-                <div class="flex flex-wrap gap-2">
+                <twig:Alert color="warning">{{ 'Remove %address% from the allowlist?'|trans({'%address%': original}) }}</twig:Alert>
+                <twig:Card:Actions>
                     <twig:Button color="error" data-action="live#action" data-live-action-param="confirmRemoval" data-loading="addAttribute(disabled)">
                         {{ 'Confirm removal'|trans }}
                     </twig:Button>
                     <twig:Button data-action="live#action" data-live-action-param="cancel">{{ 'Cancel'|trans }}</twig:Button>
-                </div>
+                </twig:Card:Actions>
             {% else %}
-                <twig:Card:Title>{{ (selectedId ? 'Edit entry' : 'Add entry')|trans }}</twig:Card:Title>
-                <form class="space-y-3" data-model="norender|*" data-action="submit->live#action:prevent" data-live-action-param="save">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <twig:Card:Title>{{ (selectedId ? 'Edit entry' : 'Add entry')|trans }}</twig:Card:Title>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <span class="text-base-content/70">{{ 'Your current IP address:'|trans }} <code class="wrap-anywhere text-base-content">{{ currentIp }}</code></span>
+                        {% if not useCurrentIp %}
+                            <twig:Button size="sm" data-action="live#action" data-live-action-param="addCurrentIp">
+                                {{ 'Add my current IP'|trans }}
+                            </twig:Button>
+                        {% endif %}
+                    </div>
+                </div>
+                <form class="grid items-end gap-4 md:grid-cols-2 lg:grid-cols-[1fr_1fr_auto]" data-model="norender|*" data-action="submit->live#action:prevent" data-live-action-param="save">
                     {% if useCurrentIp %}
                         <p>{{ 'The server will use your current IP address when you save.'|trans }}</p>
                     {% else %}
-                        <div>
+                        <div class="grid gap-1.5">
                             <twig:Label for="allowed-address">{{ 'IPv4 or IPv6 address or CIDR subnet'|trans }}</twig:Label>
                             <twig:Input class="w-full font-mono" id="allowed-address" name="address" :value="address" required/>
                         </div>
                     {% endif %}
-                    <div>
+                    <div class="grid gap-1.5">
                         <twig:Label for="allowed-description">{{ 'Description (optional)'|trans }}</twig:Label>
                         <twig:Input class="w-full" id="allowed-description" name="description" :value="description" maxlength="255"/>
                     </div>
-                    <div class="flex flex-wrap gap-2">
+                    <twig:Card:Actions>
                         <twig:Button color="primary" type="submit" data-loading="addAttribute(disabled)">{{ 'Save'|trans }}</twig:Button>
-                        <twig:Button data-action="live#action" data-live-action-param="cancel">{{ 'Cancel'|trans }}</twig:Button>
-                    </div>
+                        {% if selectedId or useCurrentIp %}
+                            <twig:Button data-action="live#action" data-live-action-param="cancel">{{ 'Cancel'|trans }}</twig:Button>
+                        {% endif %}
+                    </twig:Card:Actions>
                 </form>
             {% endif %}
         </twig:Card:Body>
     </twig:Card>
 
-    {% set entries = this.entries %}
-    <twig:Table :caption="'IP allowlist'|trans" :zebra="true">
-        <thead>
-            <tr>
-                <th scope="col">{{ 'Address or subnet'|trans }}</th>
-                <th scope="col">{{ 'Description'|trans }}</th>
-                <th scope="col">{{ 'Actions'|trans }}</th>
-            </tr>
-        </thead>
-        <tbody>
-            {% for entry in entries %}
-                <tr id="allowed-ip-{{ entry.id }}">
-                    <th scope="row" class="font-mono">{{ entry.address }}</th>
-                    <td class="break-all">{{ entry.description }}</td>
-                    <td>
-                        <div class="flex gap-2">
-                            <twig:Button size="sm" data-action="live#action" data-live-action-param="edit" :data-live-id-param="entry.id">
-                                {{ 'Edit'|trans }}
-                            </twig:Button>
-                            <twig:Button size="sm" color="error" variant="outline" data-action="live#action" data-live-action-param="requestRemoval" :data-live-id-param="entry.id">
-                                {{ 'Remove'|trans }}
-                            </twig:Button>
-                        </div>
-                    </td>
+    <twig:Card>
+        <twig:Table :caption="'IP allowlist'|trans" :zebra="true" class="table-stack">
+            <thead>
+                <tr>
+                    <th scope="col">{{ 'Address or subnet'|trans }}</th>
+                    <th scope="col">{{ 'Description'|trans }}</th>
+                    <th scope="col" class="text-right">{{ 'Actions'|trans }}</th>
                 </tr>
-            {% endfor %}
-        </tbody>
-    </twig:Table>
+            </thead>
+            <tbody>
+                {% for entry in entries %}
+                    <tr id="allowed-ip-{{ entry.id }}">
+                        <th scope="row" class="font-mono wrap-anywhere">{{ entry.address }}</th>
+                        <td data-label="{{ 'Description'|trans }}" class="wrap-anywhere">{{ entry.description ?? '–' }}</td>
+                        <td>
+                            <div class="flex justify-end gap-2">
+                                <twig:Button size="sm" data-action="live#action" data-live-action-param="edit" :data-live-id-param="entry.id">
+                                    {{ 'Edit'|trans }}
+                                </twig:Button>
+                                <twig:Button size="sm" color="error" data-action="live#action" data-live-action-param="requestRemoval" :data-live-id-param="entry.id">
+                                    {{ 'Remove'|trans }}
+                                </twig:Button>
+                            </div>
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </twig:Table>
+    </twig:Card>
 </div>

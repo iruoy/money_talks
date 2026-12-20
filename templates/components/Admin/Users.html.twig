@@ -1,6 +1,6 @@
-<div {{ attributes.defaults({'data-controller': 'admin-users', class: 'grid gap-4'}) }}>
+<div {{ attributes.defaults({'data-controller': 'admin-users', class: 'space-y-5'}) }}>
     {% if error %}
-        <twig:Alert color="error">{{ error|trans }}</twig:Alert>
+        <twig:Alert color="error">{{ error }}</twig:Alert>
     {% elseif notice %}
         <twig:Alert color="success">{{ notice|trans }}</twig:Alert>
     {% endif %}
@@ -12,83 +12,89 @@
             <twig:Button data-action="live#action" data-live-action-param="cancel">{{ 'Back to users'|trans }}</twig:Button>
         {% else %}
             {% set form = this.formView %}
+            {% form_theme form 'form_theme.html.twig' %}
             {% set deleting = operation == 'delete' %}
             {% set title = {'create': 'Create user', 'edit': 'Edit user', 'delete': 'Delete user'}[operation] %}
-            {{ form_start(form, {attr: {class: 'grid max-w-lg gap-4', 'data-action': 'submit->admin-users#submit', 'data-turbo': 'false'}}) }}
-                <h2 class="text-xl font-semibold">{{ title|trans }}{% if target %}: {{ target.username }}{% endif %}</h2>
-                {% if deleting %}
-                    <twig:Alert color="warning">{{ 'Deleting this account cannot be undone.'|trans }}</twig:Alert>
-                {% else %}
-                    {% for field in [form.username, form.email, form.password] %}
-                        <div class="grid gap-1">
-                            {{ form_label(field) }}
-                            {{ form_widget(field, {attr: field.vars.attr|merge({class: 'input w-full'})}) }}
-                            {{ form_help(field) }}
-                        </div>
-                    {% endfor %}
-                {% endif %}
-                {% for field in form|filter(field => 'checkbox' in field.vars.block_prefixes) %}
-                    <div>
-                        {{ form_widget(field, {attr: {class: 'checkbox'}}) }}
-                        {{ form_label(field) }}
-                    </div>
-                {% endfor %}
-                <div class="flex flex-wrap gap-2">
-                    <twig:Button type="submit" :color="deleting ? 'error' : 'primary'" data-loading="addAttribute(disabled)">
-                        {{ (operation == 'edit' ? 'Save changes' : title)|trans }}
-                    </twig:Button>
-                    <twig:Button data-action="live#action" data-live-action-param="cancel">{{ 'Cancel'|trans }}</twig:Button>
-                </div>
-            {{ form_end(form) }}
+            <twig:Card class="max-w-2xl">
+                <twig:Card:Body>
+                    <twig:Card:Title class="wrap-anywhere">{{ title|trans }}{% if target %}: {{ target.username }}{% endif %}</twig:Card:Title>
+                    {{ form_start(form, {attr: {class: 'grid gap-4', 'data-action': 'submit->admin-users#submit', 'data-turbo': 'false'}}) }}
+                        {% if deleting %}
+                            <twig:Alert color="warning">{{ 'Deleting this account cannot be undone.'|trans }}</twig:Alert>
+                            {{ form_row(form.confirm) }}
+                        {% else %}
+                            {{ form_row(form.username) }}
+                            {{ form_row(form.email) }}
+                            {{ form_row(form.password) }}
+                            <div class="flex flex-wrap gap-5">
+                                {{ form_row(form.admin) }}
+                                {{ form_row(form.active) }}
+                            </div>
+                        {% endif %}
+                        <twig:Card:Actions class="border-t border-base-300 pt-4">
+                            <twig:Button type="submit" :color="deleting ? 'error' : 'primary'" data-loading="addAttribute(disabled)">
+                                {{ (operation == 'edit' ? 'Save changes' : title)|trans }}
+                            </twig:Button>
+                            <twig:Button data-action="live#action" data-live-action-param="cancel">{{ 'Cancel'|trans }}</twig:Button>
+                        </twig:Card:Actions>
+                    {{ form_end(form) }}
+                </twig:Card:Body>
+            </twig:Card>
         {% endif %}
     {% else %}
-        {% set results = this.results %}
-        <div class="flex flex-wrap items-end justify-between gap-2">
-            <label class="grid gap-1">
-                {{ 'Search usernames'|trans }}
-                <input class="input" type="search" data-model="debounce(300)|search" value="{{ search }}">
-            </label>
-            <twig:Button color="primary" data-action="live#action" data-live-action-param="create">{{ 'Create user'|trans }}</twig:Button>
-        </div>
-        <twig:Table :caption="'User accounts'|trans">
-            <thead>
-                <tr>
-                    <th>{{ 'Username'|trans }}</th>
-                    <th>{{ 'Recovery email'|trans }}</th>
-                    <th>{{ 'Role'|trans }}</th>
-                    <th>{{ 'Status'|trans }}</th>
-                    <th>{{ 'Actions'|trans }}</th>
-                </tr>
-            </thead>
-            <tbody>
-                {% for user in results.users %}
+        {% set results = this.pagination %}
+        {% set links = this.paginationLinkAttributes %}
+        <twig:Card>
+            <twig:Card:Body>
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <twig:Input as="label" class="w-full sm:w-80" for="user-search">
+                        {{ ux_icon('search', {class: 'size-4 text-base-content/60', fill: 'none'}) }}
+                        <span class="sr-only">{{ 'Search usernames'|trans }}</span>
+                        <input id="user-search" type="search" placeholder="{{ 'Search usernames'|trans }}" data-model="debounce(300)|search" value="{{ search }}">
+                    </twig:Input>
+                    <twig:Button color="primary" data-action="live#action" data-live-action-param="create">{{ 'Create user'|trans }}</twig:Button>
+                </div>
+            </twig:Card:Body>
+            <twig:Table :caption="'User accounts'|trans" :hideCaption="true" class="table-stack" :zebra="true">
+                <thead>
                     <tr>
-                        <th scope="row">{{ user.username }}</th>
-                        <td>{{ user.email ?? 'Not set'|trans }}</td>
-                        <td>{{ ('ROLE_ADMIN' in user.roles ? 'Administrator' : 'User')|trans }}</td>
-                        <td>{{ (user.active ? 'Active' : 'Inactive')|trans }}</td>
-                        <td class="flex gap-2">
-                            <twig:Button size="sm" data-action="live#action" data-live-action-param="edit" :data-live-id-param="user.id">{{ 'Edit'|trans }}</twig:Button>
-                            {% if user.id != app.user.id %}
-                                <twig:Button size="sm" color="error" variant="outline" data-action="live#action" data-live-action-param="confirmDelete" :data-live-id-param="user.id">{{ 'Delete'|trans }}</twig:Button>
-                            {% endif %}
-                        </td>
+                        <th scope="col">{{ 'Username'|trans }}</th>
+                        <th scope="col">{{ 'Recovery email'|trans }}</th>
+                        <th scope="col">{{ 'Role'|trans }}</th>
+                        <th scope="col">{{ 'Status'|trans }}</th>
+                        <th scope="col" class="text-right">{{ 'Actions'|trans }}</th>
                     </tr>
-                {% else %}
-                    <tr><td colspan="5">{{ 'No users found.'|trans }}</td></tr>
-                {% endfor %}
-            </tbody>
-        </twig:Table>
-        {% if results.pages > 1 %}
-            <div class="flex flex-wrap items-center justify-center gap-2">
-                {% if results.page > 1 %}
-                    <twig:Button data-action="live#action" data-live-action-param="goTo" :data-live-page-param="results.page - 1">{{ 'Previous'|trans }}</twig:Button>
-                {% endif %}
-                {{ 'Page %page% of %pages%'|trans({'%page%': results.page, '%pages%': results.pages}) }}
-                {% if results.page < results.pages %}
-                    <twig:Button data-action="live#action" data-live-action-param="goTo" :data-live-page-param="results.page + 1">{{ 'Next'|trans }}</twig:Button>
-                {% endif %}
-            </div>
-        {% endif %}
+                </thead>
+                <tbody>
+                    {% for user in results %}
+                        <tr>
+                            <th scope="row" class="wrap-anywhere">{{ user.username }}</th>
+                            <td data-label="{{ 'Recovery email'|trans }}" class="wrap-anywhere">{{ user.email ?? 'Not set'|trans }}</td>
+                            <td data-label="{{ 'Role'|trans }}">{{ ('ROLE_ADMIN' in user.roles ? 'Administrator' : 'User')|trans }}</td>
+                            <td data-label="{{ 'Status'|trans }}">
+                                <span class="badge badge-sm {{ user.active ? 'badge-success' : 'badge-ghost' }}">
+                                    {{ (user.active ? 'Active' : 'Inactive')|trans }}
+                                </span>
+                            </td>
+                            <td>
+                                <div class="flex justify-end gap-2">
+                                    <twig:Button size="sm" data-action="live#action" data-live-action-param="edit" :data-live-id-param="user.id">{{ 'Edit'|trans }}</twig:Button>
+                                    {% if user.id != app.user.id %}
+                                        <twig:Button size="sm" color="error" data-action="live#action" data-live-action-param="confirmDelete" :data-live-id-param="user.id">{{ 'Delete'|trans }}</twig:Button>
+                                    {% endif %}
+                                </div>
+                            </td>
+                        </tr>
+                    {% else %}
+                        <tr><td colspan="5" class="col-span-full py-6 text-center">{{ 'No users found.'|trans }}</td></tr>
+                    {% endfor %}
+                </tbody>
+            </twig:Table>
+            {% if results.hasNext or results.hasPrevious %}
+                <div class="flex justify-center border-t border-base-300 p-4">
+                    <twig:ux:pagination :pagination="results" :aria-label="'User pages'|trans" :linkAttributes="links"/>
+                </div>
+            {% endif %}
+        </twig:Card>
     {% endif %}
 </div>

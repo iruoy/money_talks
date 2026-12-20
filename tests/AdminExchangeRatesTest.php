@@ -71,9 +71,9 @@ final class AdminExchangeRatesTest extends WebTestCase
         $quote = $pairs->last();
         $this->assertStringContainsString('1 EUR = 1.271234567890123456789 USD', $quote->text());
         $this->assertStringContainsString('1 USD = 0.78543210987654321000 EUR', $quote->text());
-        $this->assertSame('2026-12-17 10:34:56.123456 UTC', $quote->filter('time')->eq(0)->text());
-        $this->assertSame('2026-12-18T14:00:00.000000+00:00', $quote->filter('time')->eq(1)->attr('datetime'));
-        $this->assertSame('2026-12-18 14:00:00.000000 UTC', $quote->filter('time')->eq(1)->text());
+        $this->assertSame('2026-12-17 10:34:56 UTC', $quote->filter('time')->eq(0)->text());
+        $this->assertSame('2026-12-18T14:00:00+00:00', $quote->filter('time')->eq(1)->attr('datetime'));
+        $this->assertSame('2026-12-18 14:00:00 UTC', $quote->filter('time')->eq(1)->text());
         $this->assertStringContainsString('GBP British Pound', $page->filter('table')->eq(1)->text());
     }
 
@@ -90,17 +90,27 @@ final class AdminExchangeRatesTest extends WebTestCase
         $this->manager->flush();
 
         $live = $this->liveRates();
-        $this->assertCount(ExchangeRates::PAGE_SIZE, $live->render()->crawler()->filter('table')->eq(0)->filter('tbody tr'));
-        $live->call('changePage', ['list' => 'pairs', 'step' => 1]);
+        $page = $live->render()->crawler();
+        $this->assertCount(ExchangeRates::PAGE_SIZE, $page->filter('table')->eq(0)->filter('tbody tr'));
+        $this->assertCount(2, $page->filter('table.table-fixed.table-pin-rows'));
+        $this->assertCount(1, $page->filter('[role="status"] [data-loading].absolute'));
+        $this->assertSame('Next', $page->filter('nav[aria-label="Currency pair pages"] a[rel="next"]')->text());
+        $this->assertSame('/admin/exchange-rates?pairPage=2', $page->filter('nav[aria-label="Currency pair pages"] a[rel="next"]')->attr('href'));
+        $live->set('pairPage', 2);
         self::assertResponseIsSuccessful();
         self::assertSelectorTextSame('nav[aria-label="Currency pair pages"] [role="status"]', 'Page 2');
         self::assertSelectorTextSame('nav[aria-label="Currency pages"] [role="status"]', 'Page 1');
-        self::assertSelectorCount(1, 'nav[aria-label="Currency pair pages"] button[data-live-step-param="1"][disabled]');
+        self::assertSelectorNotExists('nav[aria-label="Currency pair pages"] a[rel="next"]');
+        self::assertSelectorExists('nav[aria-label="Currency pair pages"] a[rel="prev"][href="/admin/exchange-rates"]');
         $this->assertCount(3, $live->render()->crawler()->filter('table')->eq(0)->filter('tbody tr'));
 
-        $live->call('changePage', ['list' => 'currencies', 'step' => 1])->set('search', 'u');
+        $live->call('selectPair', ['firstCode' => 'EUR', 'secondCode' => 'USD']);
+        self::assertSelectorExists('#exchange-rate-history-chart');
+        $live->set('currencyPage', 2)->set('search', 'u');
         self::assertResponseIsSuccessful();
+        self::assertSelectorNotExists('#exchange-rate-history-chart');
         self::assertSelectorTextSame('nav[aria-label="Currency pages"] [role="status"]', 'Page 2');
+        self::assertSelectorExists('nav[aria-label="Currency pages"] a[rel="prev"][href="/admin/exchange-rates?search=u"]');
         self::assertSelectorNotExists('nav[aria-label="Currency pair pages"]');
         self::assertSelectorTextSame('table:first-of-type tbody th', 'EUR / USD');
         self::assertSelectorNotExists('button[data-live-second-code-param="GBP"]');
@@ -111,6 +121,14 @@ final class AdminExchangeRatesTest extends WebTestCase
         self::assertSelectorTextContains('section p[role="status"]', 'No currency pairs match this search.');
         $live->set('search', '%');
         self::assertSelectorTextContains('section p[role="status"]', 'No currency pairs match this search.');
+
+        $this->client->request('GET', '/admin/exchange-rates?pairPage=2&currencyPage=2&search=EUR');
+        self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('nav[aria-label="Currency pair pages"] [role="status"]', 'Page 2');
+        self::assertSelectorTextSame('nav[aria-label="Currency pages"] [role="status"]', 'Page 2');
+        self::assertSelectorExists('#admin-rate-search[value="EUR"]');
+        self::assertSelectorCount(3, '#pairs-2 tbody tr');
+        self::assertSelectorCount(4, '#currencies-2 tbody tr');
     }
 
     public function testHistoryUsesTheStoredQuoteForTheSelectedDirection(): void
@@ -122,6 +140,7 @@ final class AdminExchangeRatesTest extends WebTestCase
         self::assertResponseIsSuccessful();
         self::assertSelectorExists('[data-live-name-value="Admin:ExchangeRateHistory"] canvas#exchange-rate-history-chart');
         self::assertSelectorTextSame('[data-live-name-value="Admin:ExchangeRateHistory"] [role="status"]', 'EUR to USD');
+        self::assertSelectorExists('[data-live-action-param="switchDirection"]');
         $this->assertChartData('USD per 1 EUR', ['1.20', '1.271234567890123456789']);
 
         $live->call('selectPair', ['firstCode' => 'EUR', 'secondCode' => 'GBP']);

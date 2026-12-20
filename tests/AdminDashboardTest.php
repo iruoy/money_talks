@@ -18,6 +18,7 @@ use App\ExchangeRate\SyncTrigger;
 use App\Message\SynchronizeExchangeRates;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\DomCrawler\Crawler;
@@ -63,6 +64,17 @@ final class AdminDashboardTest extends WebTestCase
         }
 
         parent::tearDown();
+    }
+
+    #[TestWith(['/admin/users?page=0'])]
+    #[TestWith(['/admin/synchronizations?page=bad'])]
+    public function testInvalidAdminPageDefaultsToPageOne(string $url): void
+    {
+        $this->client->loginUser($this->admin);
+        $this->client->request('GET', $url);
+
+        self::assertResponseIsSuccessful();
+        self::assertSelectorExists('[data-live-props-value*=\'"page":1\']');
     }
 
     public function testAdministrationNavigationRequiresAnAdmin(): void
@@ -309,7 +321,8 @@ final class AdminDashboardTest extends WebTestCase
         $page = $history->refresh()->render()->crawler();
         $this->assertCount(20, $page->filter('tbody tr'));
         $this->assertStringContainsString('10:20:00 Scheduled Failed 1 s 0 0 1', $page->filter('tbody tr')->first()->text());
-        $page = $history->call('next')->render()->crawler();
+        $this->assertCount(1, $page->filter('a[rel="next"][data-live-action-param="goToPage"][data-live-page-param="2"]'));
+        $page = $history->call('goToPage', ['page' => 2])->render()->crawler();
         $this->assertCount(1, $page->filter('tbody tr'));
         $this->assertStringContainsString('CLI Successful 3 s 10 5 0', $page->filter('tbody tr')->text());
 

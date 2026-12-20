@@ -1,87 +1,87 @@
 {% set summary = this.synchronizationSummary %}
 {% set pending = summary.pending ?? null %}
-<div {{ attributes.defaults({class: 'space-y-6', 'data-poll': pending ? 'delay(3000)|$render' : false}) }}>
+<div {{ attributes.defaults({class: 'space-y-5', 'data-poll': pending ? 'delay(3000)|$render' : false}) }}>
     {% set counts = this.counts %}
     {% set scheduleIntervalHours = this.scheduleIntervalHours %}
 
-    <section aria-labelledby="admin-counts-title">
-        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 id="admin-counts-title" class="text-xl font-semibold">{{ 'Record counts'|trans }}</h2>
-            <twig:Button variant="outline" data-action="live#$render" data-loading="addAttribute(disabled)">
-                {{ (counts is null ? 'Try again' : 'Refresh counts')|trans }}
-            </twig:Button>
-        </div>
-        <div role="status">
-            <p data-loading="show" style="display: none" class="mb-3 flex items-center gap-2">
-                <span class="loading loading-spinner loading-sm motion-reduce:hidden" aria-hidden="true"></span>
-                {{ 'Loading dashboard counts…'|trans }}
-            </p>
-        </div>
-        {% if counts is null %}
-            <twig:Alert color="error">{{ 'Dashboard counts could not be loaded.'|trans }}</twig:Alert>
-        {% else %}
-            <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-live="polite">
-                {% for key, label in {
-                    users: 'Users',
-                    allowedIps: 'Allowed IP entries',
-                    currencies: 'Currencies',
-                    currencyPairs: 'Currency pairs',
-                } %}
-                    <twig:Card variant="border">
-                        <div class="stat">
-                            <dt class="font-medium">{{ label|trans }}</dt>
+    <twig:Card as="section" aria-labelledby="admin-counts-title">
+        <twig:Card:Body>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <twig:Card:Title id="admin-counts-title">{{ 'Record counts'|trans }}</twig:Card:Title>
+                <div class="flex items-center gap-2">
+                    <div role="status">
+                        <span data-loading="show" style="display: none">
+                            <span class="loading loading-spinner loading-sm text-primary" aria-hidden="true"></span>
+                            <span class="sr-only">{{ 'Loading dashboard counts…'|trans }}</span>
+                        </span>
+                    </div>
+                    <twig:Button size="sm" data-action="live#$render" data-loading="addAttribute(disabled)">
+                        {{ ux_icon('refresh', {class: 'size-4', fill: 'none'}) }}
+                        {{ (counts is null ? 'Try again' : 'Refresh counts')|trans }}
+                    </twig:Button>
+                </div>
+            </div>
+            {% if counts is null %}
+                <twig:Alert color="error">{{ 'Dashboard counts could not be loaded.'|trans }}</twig:Alert>
+            {% else %}
+                <dl class="grid grid-cols-2 gap-3 md:grid-cols-4" aria-live="polite">
+                    {% for key, label in {
+                        users: 'Users',
+                        allowedIps: 'Allowed IP entries',
+                        currencies: 'Currencies',
+                        currencyPairs: 'Currency pairs',
+                    } %}
+                        <div class="stat min-w-0 rounded-lg border-0 bg-base-200 p-3 sm:p-4">
+                            <dt class="stat-title whitespace-normal text-sm font-medium text-base-content/75">{{ label|trans }}</dt>
                             <dd>
-                                <span class="stat-value">{{ counts[key] }}</span>
+                                <span class="stat-value text-2xl tabular-nums sm:text-3xl">{{ counts[key] }}</span>
                                 {% if counts[key] == 0 %}
                                     <span class="block text-sm">{{ 'None recorded'|trans }}</span>
                                 {% endif %}
                             </dd>
                         </div>
-                    </twig:Card>
-                {% endfor %}
-            </dl>
-        {% endif %}
-    </section>
+                    {% endfor %}
+                </dl>
+            {% endif %}
+        </twig:Card:Body>
+    </twig:Card>
 
-    <twig:Card variant="border">
+    <twig:Card>
         <twig:Card:Body>
-            <twig:Card:Title>{{ 'Exchange rate synchronization'|trans }}</twig:Card:Title>
-            <div class="flex flex-wrap items-center gap-3">
+            <div class="flex flex-wrap items-center justify-between gap-3">
+                <twig:Card:Title>{{ 'Exchange rate synchronization'|trans }}</twig:Card:Title>
                 <twig:Button color="primary" data-action="live#action" data-live-action-param="synchronize"
                     :disabled="summary is null or pending is not null"
                     :data-loading="summary and not pending ? 'addAttribute(disabled)' : false">
+                    {{ ux_icon('refresh', {class: 'size-4', fill: 'none'}) }}
                     {{ 'Synchronize now'|trans }}
                 </twig:Button>
-                <div role="status">
-                    {% if queueError %}
-                        <p>{{ queueError|trans }}</p>
-                    {% elseif pending %}
-                        {{ (pending.status == 'queued' ? 'Synchronization queued.' : 'Synchronization running.')|trans }}
-                    {% elseif summary and summary.latest %}
-                        {% if summary.latest.failureSummary %}
-                            <p>{{ summary.latest.failureSummary|trans }}</p>
-                        {% elseif summary.latest.status == 'successful' %}
-                            {{ 'Synchronization completed.'|trans }}
-                        {% endif %}
-                    {% endif %}
-                </div>
             </div>
-            <dl class="grid gap-3 sm:grid-cols-2">
+            <div role="status" class="empty:hidden">
+                {%- if queueError -%}
+                    <twig:Alert color="error">{{ queueError|trans }}</twig:Alert>
+                {%- elseif pending -%}
+                    <span class="badge badge-info">{{ (pending.status == 'queued' ? 'Synchronization queued.' : 'Synchronization running.')|trans }}</span>
+                {%- elseif summary and summary.latest -%}
+                    {%- if summary.latest.failureSummary -%}
+                        <twig:Alert color="warning">{{ summary.latest.failureSummary|trans }}</twig:Alert>
+                    {%- elseif summary.latest.status == 'successful' -%}
+                        <span class="badge badge-success">{{ 'Synchronization completed.'|trans }}</span>
+                    {%- endif -%}
+                {%- endif -%}
+            </div>
+            <dl class="grid gap-5 border-y border-base-300 py-5 sm:grid-cols-2 [&_dt]:mb-1 [&_dt]:font-medium [&_dd]:text-base-content/75">
                 <div>
-                    <dt class="font-medium">{{ 'Configured interval'|trans }}</dt>
+                    <dt>{{ 'Configured interval'|trans }}</dt>
                     <dd>{{ 'Every %hours% hours'|trans({'%hours%': scheduleIntervalHours}) }}</dd>
                 </div>
                 <div>
-                    <dt class="font-medium">{{ 'Next scheduled run'|trans }}</dt>
+                    <dt>{{ 'Next scheduled run'|trans }}</dt>
                     <dd>{{ 'Not available. The worker sets the schedule when it starts.'|trans }}</dd>
                 </div>
-            </dl>
-            {% if summary is null %}
-                <p>{{ 'Synchronization history could not be loaded.'|trans }}</p>
-            {% else %}
-                <dl class="grid gap-3 sm:grid-cols-2">
+                {% if summary is not null %}
                     <div>
-                        <dt class="font-medium">{{ 'Latest attempt'|trans }}</dt>
+                        <dt>{{ 'Latest attempt'|trans }}</dt>
                         <dd>
                             {% if summary.latest %}
                                 <time datetime="{{ summary.latest.startedAt|date('c') }}">{{ summary.latest.startedAt|date('Y-m-d H:i:s', 'UTC') }} UTC</time>
@@ -92,7 +92,7 @@
                         </dd>
                     </div>
                     <div>
-                        <dt class="font-medium">{{ 'Last successful synchronization'|trans }}</dt>
+                        <dt>{{ 'Last successful synchronization'|trans }}</dt>
                         <dd>
                             {% if summary.successful %}
                                 <time datetime="{{ summary.successful.finishedAt|date('c') }}">{{ summary.successful.finishedAt|date('Y-m-d H:i:s', 'UTC') }} UTC</time>
@@ -101,9 +101,15 @@
                             {% endif %}
                         </dd>
                     </div>
-                </dl>
+                {% endif %}
+            </dl>
+            {% if summary is null %}
+                <p>{{ 'Synchronization history could not be loaded.'|trans }}</p>
             {% endif %}
-            <a class="link" href="{{ path('admin_synchronizations') }}">{{ 'View synchronization history'|trans }}</a>
+            <a class="link link-primary link-hover inline-flex w-fit items-center gap-1 font-medium" href="{{ path('admin_synchronizations') }}">
+                {{ 'View synchronization history'|trans }}
+                {{ ux_icon('chevron', {class: 'size-4', fill: 'none'}) }}
+            </a>
         </twig:Card:Body>
     </twig:Card>
 </div>

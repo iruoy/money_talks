@@ -52,6 +52,7 @@ final class AdminAllowedIpsTest extends WebTestCase
     {
         $this->client->request('GET', '/admin/allowed-ips');
         self::assertResponseIsSuccessful();
+        self::assertSelectorTextSame('h2:contains("IP allowlist")', 'IP allowlist');
         self::assertSelectorTextContains('code', '192.0.2.17');
         self::assertSelectorTextContains('tbody', '192.0.2.0/24');
 

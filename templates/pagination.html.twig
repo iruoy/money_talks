@@ -1,0 +1,23 @@
+{% extends '@UXPagination/theme/default.html.twig' %}
+
+{% block info %}{% endblock %}
+
+{% block navigation %}
+    <div class="join">
+        {{ _self.control('prev', pagination.previousUrl, 'Previous'|trans({}, 'UXPaginationBundle'), link_attributes.previous) }}
+        <span role="status" class="join-item grid min-w-24 place-items-center border-base-300 px-2 text-xs tabular-nums sm:text-sm">
+            {{ pagination.totalPages is null
+                ? 'Page %page%'|trans({'%page%': pagination.currentPage})
+                : 'Page %page% of %pages%'|trans({'%page%': pagination.currentPage, '%pages%': pagination.totalPages}) }}
+        </span>
+        {{ _self.control('next', pagination.nextUrl, 'Next'|trans({}, 'UXPaginationBundle'), link_attributes.next) }}
+    </div>
+{% endblock %}
+
+{% macro control(rel, url, label, attributes) %}
+    {% if url %}
+        <a class="btn btn-sm join-item max-sm:px-2" href="{{ url }}" rel="{{ rel }}" {{ html_attr(attributes) }}>{{ label }}</a>
+    {% else %}
+        <span class="btn btn-sm btn-disabled join-item max-sm:px-2" aria-disabled="true">{{ label }}</span>
+    {% endif %}
+{% endmacro %}
