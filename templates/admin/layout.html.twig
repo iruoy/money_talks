@@ -1,0 +1,34 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ block('admin_title') }} | {{ 'Administration'|trans }} | Money Talks{% endblock %}
+
+{% block header_actions %}
+    <div class="flex flex-wrap items-center gap-2">
+        <twig:Button as="a" variant="outline" href="{{ path('app_home') }}">{{ 'Back to converter'|trans }}</twig:Button>
+        {{ parent() }}
+    </div>
+{% endblock %}
+
+{% block body %}
+    <div class="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
+        <nav aria-label="{{ 'Administration'|trans }}">
+            <ul class="menu w-full flex-row flex-wrap gap-1 rounded-box bg-base-100 lg:flex-col">
+                {% for route, label in {
+                    admin_dashboard: 'Dashboard',
+                    admin_users: 'Users',
+                    admin_allowed_ips: 'Allowed IP entries',
+                    admin_exchange_rates: 'Exchange rates',
+                    admin_synchronizations: 'Synchronizations',
+                } %}
+                    <li>
+                        <a href="{{ path(route) }}"{% if app.current_route == route %} class="menu-active" aria-current="page"{% endif %}>{{ label|trans }}</a>
+                    </li>
+                {% endfor %}
+            </ul>
+        </nav>
+        <div class="min-w-0">
+            <h1 class="mb-4 text-2xl font-semibold">{% block admin_title %}{% endblock %}</h1>
+            {% block admin_content %}{% endblock %}
+        </div>
+    </div>
+{% endblock %}

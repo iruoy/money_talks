@@ -1,0 +1,60 @@
+<div {{ attributes.defaults({class: 'space-y-6'}) }}>
+    {% set counts = this.counts %}
+    {% set scheduleIntervalHours = this.scheduleIntervalHours %}
+
+    <section aria-labelledby="admin-counts-title">
+        <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 id="admin-counts-title" class="text-xl font-semibold">{{ 'Record counts'|trans }}</h2>
+            <twig:Button variant="outline" data-action="live#$render" data-loading="addAttribute(disabled)">
+                {{ (counts is null ? 'Try again' : 'Refresh counts')|trans }}
+            </twig:Button>
+        </div>
+        <div role="status">
+            <p data-loading="show" style="display: none" class="mb-3 flex items-center gap-2">
+                <span class="loading loading-spinner loading-sm motion-reduce:hidden" aria-hidden="true"></span>
+                {{ 'Loading dashboard counts…'|trans }}
+            </p>
+        </div>
+        {% if counts is null %}
+            <twig:Alert color="error">{{ 'Dashboard counts could not be loaded.'|trans }}</twig:Alert>
+        {% else %}
+            <dl class="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-live="polite">
+                {% for key, label in {
+                    users: 'Users',
+                    allowedIps: 'Allowed IP entries',
+                    currencies: 'Currencies',
+                    currencyPairs: 'Currency pairs',
+                } %}
+                    <twig:Card variant="border">
+                        <div class="stat">
+                            <dt class="font-medium">{{ label|trans }}</dt>
+                            <dd>
+                                <span class="stat-value">{{ counts[key] }}</span>
+                                {% if counts[key] == 0 %}
+                                    <span class="block text-sm">{{ 'None recorded'|trans }}</span>
+                                {% endif %}
+                            </dd>
+                        </div>
+                    </twig:Card>
+                {% endfor %}
+            </dl>
+        {% endif %}
+    </section>
+
+    <twig:Card variant="border">
+        <twig:Card:Body>
+            <twig:Card:Title>{{ 'Exchange rate synchronization'|trans }}</twig:Card:Title>
+            <dl class="grid gap-3 sm:grid-cols-2">
+                <div>
+                    <dt class="font-medium">{{ 'Configured interval'|trans }}</dt>
+                    <dd>{{ 'Every %hours% hours'|trans({'%hours%': scheduleIntervalHours}) }}</dd>
+                </div>
+                <div>
+                    <dt class="font-medium">{{ 'Next scheduled run'|trans }}</dt>
+                    <dd>{{ 'Not available. The worker sets the schedule when it starts.'|trans }}</dd>
+                </div>
+            </dl>
+            <p>{{ 'Synchronization history is not available yet.'|trans }}</p>
+        </twig:Card:Body>
+    </twig:Card>
+</div>
