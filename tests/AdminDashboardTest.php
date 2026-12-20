@@ -10,6 +10,8 @@ use App\Entity\CurrencyPair;
 use App\Entity\SynchronizationRun;
 use App\Entity\User;
 use App\ExchangeRate\FloatRates\FloatRatesClient;
+use App\ExchangeRate\LockedExchangeRateSynchronizer;
+use App\ExchangeRate\PortalSynchronizationQueue;
 use App\ExchangeRate\SyncFailure;
 use App\ExchangeRate\SyncResult;
 use App\ExchangeRate\SyncTrigger;
@@ -24,6 +26,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\Event\SendMessageToTransportsEvent;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\UX\LiveComponent\Test\InteractsWithLiveComponents;
 
@@ -122,6 +125,8 @@ final class AdminDashboardTest extends WebTestCase
 
     public function testDashboardPollsDuringAScheduledRunInsteadOfQueuingAnother(): void
     {
+        $lock = self::getContainer()->get(LockFactory::class)->createLock(LockedExchangeRateSynchronizer::LOCK_RESOURCE);
+        $this->assertTrue($lock->acquire());
         $run = new SynchronizationRun(SyncTrigger::Scheduled, new \DateTimeImmutable());
         $this->manager->persist($run);
         $this->manager->flush();
@@ -131,6 +136,56 @@ final class AdminDashboardTest extends WebTestCase
         $this->assertCount(1, $page->filter('[data-poll] button[data-live-action-param="synchronize"][disabled]'));
         $live->call('synchronize');
         self::assertQueuedMessageCount(0, 'async');
+        $this->assertSame('running', $this->connection->fetchOne('SELECT status FROM synchronization_run'));
+
+        // Simulate process exit without a final status update.
+        $lock->release();
+        $page = $live->refresh()->render()->crawler();
+        $this->assertCount(0, $page->filter('[data-poll]'));
+        $this->assertStringContainsString(SyncFailure::Unexpected->value, $page->text());
+        $this->assertCount(1, $page->filter('button[data-live-action-param="synchronize"]:not([disabled])'));
+        $live->call('synchronize');
+        self::assertQueuedMessageCount(1, 'async');
+    }
+
+    public function testEnqueueRecoversInterruptedAttemptsWithoutADashboardVisit(): void
+    {
+        $start = new \DateTimeImmutable('-1 hour');
+        foreach (SyncTrigger::cases() as $trigger) {
+            $this->manager->persist(new SynchronizationRun($trigger, $start));
+        }
+        $this->manager->flush();
+
+        $queue = self::getContainer()->get(PortalSynchronizationQueue::class);
+        $this->assertTrue($queue->enqueue());
+        $this->assertFalse($queue->enqueue());
+        self::assertQueuedMessageCount(1, 'async');
+        $this->assertSame(['cli', 'portal', 'scheduled'], $this->connection->fetchFirstColumn(<<<'SQL'
+            SELECT trigger FROM synchronization_run
+            WHERE status = 'failed' AND finished_at IS NOT NULL AND failure_summary = ?
+            ORDER BY trigger
+            SQL, [SyncFailure::Unexpected->value]));
+        $this->assertSame(1, $this->connection->fetchOne("SELECT COUNT(*) FROM synchronization_run WHERE status = 'queued' AND finished_at IS NULL"));
+    }
+
+    public function testRedeliveryNeverRepeatsAnInterruptedPortalImport(): void
+    {
+        $http = new MockHttpClient();
+        self::getContainer()->set(FloatRatesClient::class, new FloatRatesClient($http, 'https://rates.example'));
+        $run = new SynchronizationRun(SyncTrigger::Portal, new \DateTimeImmutable());
+        $this->manager->persist($run);
+        $this->manager->flush();
+        $message = new SynchronizeExchangeRates($run->id);
+        $bus = self::getContainer()->get(MessageBusInterface::class);
+        $lock = self::getContainer()->get(LockFactory::class)->createLock(LockedExchangeRateSynchronizer::LOCK_RESOURCE);
+        $this->assertTrue($lock->acquire());
+        $bus->dispatch($message);
+        $this->assertSame('running', $this->connection->fetchOne('SELECT status FROM synchronization_run'));
+        $lock->release();
+        $bus->dispatch($message);
+        $bus->dispatch($message);
+        $this->assertSame(0, $http->getRequestsCount());
+        $this->assertSame([['failed', SyncFailure::Unexpected->value]], $this->connection->fetchAllNumeric('SELECT status, failure_summary FROM synchronization_run'));
     }
 
     public function testContentionBeforeAndAfterQueueingDoesNotStartImports(): void
@@ -172,7 +227,8 @@ final class AdminDashboardTest extends WebTestCase
         try {
             self::consumeQueuedMessages('async');
             self::fail('Expected failure to reach Messenger.');
-        } catch (HandlerFailedException) {
+        } catch (HandlerFailedException $exception) {
+            $this->assertInstanceOf(UnrecoverableExceptionInterface::class, $exception->getPrevious());
             $this->assertSame(1, $calls);
         }
         $page = $live->refresh()->render()->crawler();

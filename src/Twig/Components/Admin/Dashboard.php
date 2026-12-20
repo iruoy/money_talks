@@ -26,14 +26,15 @@ final class Dashboard
         private readonly AdminDashboardCounts $counts,
         private readonly LoggerInterface $logger,
         private readonly SynchronizationRunRepository $runs,
+        private readonly PortalSynchronizationQueue $queue,
     ) {
     }
 
     #[LiveAction]
-    public function synchronize(PortalSynchronizationQueue $queue): void
+    public function synchronize(): void
     {
         try {
-            if (!$queue->enqueue()) {
+            if (!$this->queue->enqueue()) {
                 $this->queueError = 'A synchronization is already queued or running.';
             }
         } catch (\Throwable $exception) {
@@ -64,7 +65,7 @@ final class Dashboard
     {
         try {
             return [
-                'pending' => $this->runs->pending(),
+                'pending' => $this->queue->pending(),
                 'latest' => $this->runs->latestAttempt(),
                 'successful' => $this->runs->lastSuccessful(),
             ];

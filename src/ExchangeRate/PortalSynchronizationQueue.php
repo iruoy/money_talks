@@ -24,6 +24,31 @@ final readonly class PortalSynchronizationQueue
     ) {
     }
 
+    public function pending(): ?SynchronizationRun
+    {
+        $pending = $this->runs->pending();
+        if ('running' !== $pending?->status) {
+            return $pending;
+        }
+
+        $lock = $this->locks->createLock(LockedExchangeRateSynchronizer::LOCK_RESOURCE, ttl: null);
+        if (!$lock->acquire()) {
+            return $pending;
+        }
+
+        try {
+            // Recheck under the lock: the worker may have finished since the first read.
+            foreach ($this->runs->findBy(['status' => 'running']) as $run) {
+                $run->finish(new SyncResult(0, 0, 1, failure: SyncFailure::Unexpected), $this->clock->now());
+            }
+            $this->manager->flush();
+
+            return $this->runs->pending();
+        } finally {
+            $lock->release();
+        }
+    }
+
     public function enqueue(): bool
     {
         $submission = $this->locks->createLock('app:exchange-rates:enqueue');
@@ -32,7 +57,7 @@ final readonly class PortalSynchronizationQueue
         }
 
         try {
-            if ($this->runs->pending() instanceof SynchronizationRun) {
+            if ($this->pending() instanceof SynchronizationRun) {
                 return false;
             }
             $update = $this->locks->createLock(LockedExchangeRateSynchronizer::LOCK_RESOURCE, ttl: null);
