@@ -191,7 +191,7 @@ final class CurrencyConverter
     /** @return list<string> */
     public function getStaleTargetCodes(): array
     {
-        // The feed publishes daily. Allow one extra day before marking a rate stale.
+        // Allow four 12-hour publication intervals before marking a rate stale.
         $cutoff = $this->clock->now()->sub(new \DateInterval('PT48H'));
 
         return array_keys(array_filter($this->getResults(), static fn (ConversionResult $result): bool => $result->quote->publishedAt < $cutoff));

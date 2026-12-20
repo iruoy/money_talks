@@ -9,11 +9,16 @@ See [operations](operations.md) for synchronization and deployment commands.
 
 ## Synchronization
 
+[FloatRates](https://www.floatrates.com/json-feeds.html) updates its free
+JSON feeds every 12 hours. The scheduler uses the same interval to avoid
+repeatedly downloading unchanged quotes. The worker counts from startup.
+If it checks just before publication, it picks up the new rates nearly
+12 hours later. The worker does not replay missed runs.
+
 The manual command and the Symfony Scheduler worker call the same synchronizer.
 Both try to take the same nonblocking lock before contacting FloatRates. The
 default file lock coordinates runs on one host. Deployments that run the
-command on multiple hosts need a shared non-expiring lock store. The worker
-runs every 12 hours from startup and does not replay missed runs.
+command on multiple hosts need a shared non-expiring lock store.
 
 Each run reads the FloatRates JSON feed index. The index includes currencies
 that FloatRates no longer quotes. The client skips source codes that Brick
