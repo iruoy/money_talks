@@ -113,6 +113,91 @@ final class LoginControllerTest extends WebTestCase
         self::assertSelectorTextSame('[role="alert"]', 'Invalid credentials.');
     }
 
+    public function testAdminAccessIsCheckedBeforeLiveComponentResolution(): void
+    {
+        $this->client->request('GET', '/admin/security-probe', server: ['REMOTE_ADDR' => '192.0.2.30']);
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->client->request('GET', '/admin/security-probe');
+        self::assertResponseRedirects('/login');
+
+        $this->assertSame(['ROLE_USER'], $this->user->getRoles());
+        $this->client->loginUser($this->user);
+        $this->client->request('GET', '/admin/security-probe');
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->client->request('GET', '/_components/Admin%3ASecurityProbe');
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->client->request('POST', '/_components/Admin:SecurityProbe/save');
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+        $this->client->request('POST', '/_components/Admin:SecurityProbe/_batch');
+        self::assertResponseStatusCodeSame(Response::HTTP_FORBIDDEN);
+    }
+
+    public function testRememberedAdminMustSignInAgain(): void
+    {
+        $this->user->setRoles(['ROLE_ADMIN']);
+        $this->entityManager->flush();
+        $this->client->request('GET', '/login');
+        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password', '_remember_me' => true]);
+        $jar = $this->client->getCookieJar();
+        $cookie = $jar->get('REMEMBERME');
+        $this->assertInstanceOf(Cookie::class, $cookie);
+        $jar->clear();
+        $jar->set($cookie);
+
+        $this->client->request('GET', '/');
+        self::assertResponseIsSuccessful();
+        $this->client->request('POST', '/_components/Admin:SecurityProbe/save');
+        self::assertResponseRedirects('/login');
+        $this->client->request('GET', '/admin/security-probe');
+        self::assertResponseRedirects('/login');
+        $this->client->followRedirect();
+        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password']);
+        self::assertResponseRedirects('/admin/security-probe');
+        $this->client->followRedirect();
+        self::assertResponseIsSuccessful();
+    }
+
+    public function testRoleRemovalRevokesLiveAccessOnNextRequest(): void
+    {
+        $this->user->setRoles(['ROLE_ADMIN']);
+        $this->entityManager->flush();
+        $this->client->loginUser($this->user);
+        $this->client->request('GET', '/admin/security-probe');
+        self::assertResponseIsSuccessful();
+
+        $this->connection->executeStatement('UPDATE "user" SET roles = ? WHERE id = ?', ['[]', $this->user->getId()]);
+        $this->client->request('POST', '/_components/Admin:SecurityProbe/save');
+        self::assertResponseRedirects('/login');
+    }
+
+    public function testDisabledAccountLosesSessionAndCannotSignInAgain(): void
+    {
+        $this->user->setRoles(['ROLE_ADMIN']);
+        $this->entityManager->flush();
+        $this->client->request('GET', '/login');
+        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password', '_remember_me' => true]);
+        $this->client->request('GET', '/admin/security-probe');
+        self::assertResponseIsSuccessful();
+        $jar = $this->client->getCookieJar();
+        $cookie = $jar->get('REMEMBERME');
+        $this->assertInstanceOf(Cookie::class, $cookie);
+
+        $this->connection->executeStatement('UPDATE "user" SET active = FALSE WHERE id = ?', [$this->user->getId()]);
+        $this->client->request('GET', '/admin/security-probe');
+        self::assertResponseRedirects('/login');
+        $jar->clear();
+        $jar->set($cookie);
+        $this->client->request('GET', '/');
+        self::assertResponseRedirects('/login');
+        $this->client->followRedirect();
+        $this->client->submitForm('Sign in', ['_username' => 'alice', '_password' => 'password']);
+        self::assertResponseRedirects('/login');
+        $this->client->followRedirect();
+        self::assertSelectorTextSame('[role="alert"]', 'Invalid credentials.');
+        $this->client->request('GET', '/');
+        self::assertResponseRedirects('/login');
+    }
+
     public function testRememberMeRequiresANewLoginAfterPasswordChange(): void
     {
         $this->client->request('GET', 'https://localhost/login');

@@ -1,5 +1,8 @@
 # yaml-language-server: $schema=../schema.json
 security:
+    role_hierarchy:
+        ROLE_ADMIN: ROLE_USER
+
     # https://symfony.com/doc/current/security.html#registering-the-user-hashing-passwords
     password_hashers:
         Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface: 'auto'
@@ -19,6 +22,7 @@ security:
         main:
             lazy: true
             provider: app_user_provider
+            user_checker: App\Security\UserChecker
             user_checker_on_refresh: true
             form_login:
                 login_path: app_login
@@ -35,6 +39,11 @@ security:
 
     # Note: Only the *first* matching rule is applied
     access_control:
+        - path: '^/admin(?:/|$)'
+          allow_if: &admin_access "is_granted('ROLE_ADMIN') and is_granted('IS_AUTHENTICATED_FULLY')"
+        # Admin Live Components must use the Admin: namespace. Match before hydration, including batch actions.
+        - attributes: { _live_component: '^Admin' }
+          allow_if: *admin_access
         - { route: app_login, roles: PUBLIC_ACCESS }
         - { route: app_forgot_password_request, roles: PUBLIC_ACCESS }
         - { route: app_check_email, roles: PUBLIC_ACCESS }
