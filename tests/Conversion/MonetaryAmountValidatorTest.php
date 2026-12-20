@@ -7,13 +7,21 @@ namespace App\Tests\Conversion;
 use App\Conversion\MonetaryAmountValidator;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Translation\IdentityTranslator;
 
 final class MonetaryAmountValidatorTest extends TestCase
 {
+    private MonetaryAmountValidator $validator;
+
+    protected function setUp(): void
+    {
+        $this->validator = new MonetaryAmountValidator(new IdentityTranslator());
+    }
+
     #[DataProvider('validAmounts')]
     public function testValidatesAmounts(string $amount, string $sourceCode, string $expectedAmount): void
     {
-        $money = new MonetaryAmountValidator()->validate($amount, $sourceCode);
+        $money = $this->validator->validate($amount, $sourceCode);
 
         $this->assertSame($sourceCode, $money->getCurrency()->getCurrencyCode());
         $this->assertSame($expectedAmount, (string) $money->getAmount());
@@ -36,7 +44,7 @@ final class MonetaryAmountValidatorTest extends TestCase
     {
         $this->expectException(\InvalidArgumentException::class);
 
-        new MonetaryAmountValidator()->validate($amount, 'USD');
+        $this->validator->validate($amount, 'USD');
     }
 
     /**
@@ -61,7 +69,7 @@ final class MonetaryAmountValidatorTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessageIs(\sprintf('The amount must have at most %d fraction digits for %s.', $fractionDigits, $sourceCode));
 
-        new MonetaryAmountValidator()->validate($amount, $sourceCode);
+        $this->validator->validate($amount, $sourceCode);
     }
 
     /**
@@ -81,7 +89,7 @@ final class MonetaryAmountValidatorTest extends TestCase
         $this->expectException(\InvalidArgumentException::class);
         $this->expectExceptionMessageIs(\sprintf('No supported fraction digit metadata for source currency "%s".', $sourceCode));
 
-        new MonetaryAmountValidator()->validate('1', $sourceCode);
+        $this->validator->validate('1', $sourceCode);
     }
 
     /**

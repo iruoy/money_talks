@@ -1,0 +1,8 @@
+'Confirm this action to continue.': 'Confirm this action to continue.'
+'Enter a password.': 'Enter a password.'
+'Enter a username.': 'Enter a username.'
+'Please enter a password': 'Please enter a password'
+'Please enter your email': 'Please enter your email'
+'The password fields must match.': 'The password fields must match.'
+'The value {{ value }} is not valid.': 'The value {{ value }} is not valid.'
+'Your password should be at least {{ limit }} characters': 'Your password should be at least {{ limit }} characters'

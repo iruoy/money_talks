@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace App\Tests\Conversion;
 
 use App\Conversion\AmountConverter;
-use App\Conversion\ExchangeRateProvider;
-use App\Conversion\MonetaryAmountValidator;
 use App\Entity\Currency;
 use App\Entity\CurrencyPair;
 use App\Entity\ExchangeRate;
@@ -27,8 +25,8 @@ final class AmountConverterTest extends KernelTestCase
         $manager = self::getContainer()->get(EntityManagerInterface::class);
         $this->connection = $manager->getConnection();
         $this->connection->beginTransaction();
-        $repository = new ExchangeRateRepository($this->connection);
-        $this->converter = new AmountConverter(new MonetaryAmountValidator(), new ExchangeRateProvider($repository));
+        $repository = self::getContainer()->get(ExchangeRateRepository::class);
+        $this->converter = self::getContainer()->get(AmountConverter::class);
 
         $eur = new Currency('EUR', 'Euro');
         $manager->persist($eur);

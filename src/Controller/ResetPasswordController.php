@@ -21,6 +21,7 @@ use Symfony\Component\Mime\Address;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 use Symfony\Component\Routing\Attribute\Route;
+use Symfony\Contracts\Translation\TranslatorInterface;
 use SymfonyCasts\Bundle\ResetPassword\Controller\ResetPasswordControllerTrait;
 use SymfonyCasts\Bundle\ResetPassword\Exception\ResetPasswordExceptionInterface;
 use SymfonyCasts\Bundle\ResetPassword\ResetPasswordHelperInterface;
@@ -34,6 +35,7 @@ final class ResetPasswordController extends AbstractController
     public function __construct(
         private readonly ResetPasswordHelperInterface $resetPasswordHelper,
         private readonly EntityManagerInterface $entityManager,
+        private readonly TranslatorInterface $translator,
         #[Autowire(env: 'DEFAULT_URI')]
         private readonly string $defaultUri,
         #[Autowire(env: 'MAILER_FROM_ADDRESS')]
@@ -138,7 +140,7 @@ final class ResetPasswordController extends AbstractController
             $email = (new TemplatedEmail())
                 ->from(new Address($this->mailerFromAddress, 'Money Talks'))
                 ->to($address)
-                ->subject('Your password reset request')
+                ->subject($this->translator->trans('Your password reset request'))
                 ->htmlTemplate('reset_password/email.html.twig')
                 ->context([
                     'resetToken' => $resetToken,
