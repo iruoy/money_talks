@@ -4,17 +4,15 @@ declare(strict_types=1);
 
 namespace App\Tests;
 
-use App\Command\ChangeUserPasswordCommand;
 use App\Entity\AllowedIp;
 use App\Entity\User;
+use App\Security\AccountManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\BrowserKit\Cookie;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Security\Core\Exception\InvalidCsrfTokenException;
@@ -203,9 +201,11 @@ final class LoginControllerTest extends WebTestCase
         $this->client->request('GET', 'https://localhost/');
         self::assertSelectorTextContains('h1', 'alice');
 
-        $change = new CommandTester(self::getContainer()->get(ChangeUserPasswordCommand::class));
-        $result = $change->run(['username' => 'alice'], ['new password', 'new password']);
-        $this->assertSame(Command::SUCCESS, $result->statusCode);
+        $accounts = self::getContainer()->get(AccountManager::class);
+        $admin = $accounts->create('login-test-admin', 'password', admin: true);
+        $user = $this->entityManager->find(User::class, $this->user->getId());
+        $this->assertInstanceOf(User::class, $user);
+        $accounts->edit($user, $admin, 'alice', null, admin: false, active: true, password: 'new password');
 
         $jar->clear();
         $jar->set($cookie);

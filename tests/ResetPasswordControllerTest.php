@@ -4,11 +4,10 @@ declare(strict_types=1);
 
 namespace App\Tests;
 
-use App\Command\ChangeUserEmailCommand;
-use App\Command\ChangeUserPasswordCommand;
 use App\Entity\AllowedIp;
 use App\Entity\ResetPasswordRequest;
 use App\Entity\User;
+use App\Security\AccountManager;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -16,8 +15,6 @@ use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Bundle\FrameworkBundle\Test\WebTestCase;
 use Symfony\Component\BrowserKit\Cookie;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\Mailer\Messenger\SendEmailMessage;
 use Symfony\Component\Mime\Email;
@@ -125,18 +122,14 @@ final class ResetPasswordControllerTest extends WebTestCase
     public function testAdministratorChangingEmailRevokesLink(): void
     {
         $link = $this->requestLink();
-        $command = new CommandTester(self::getContainer()->get(ChangeUserEmailCommand::class));
-        $result = $command->run(['username' => 'recovery-test', 'email' => 'updated@example.com']);
-        $this->assertSame(Command::SUCCESS, $result->statusCode);
+        $this->editAccount(email: 'updated@example.com');
         $this->assertLinkRejected($link, 'old password');
     }
 
     public function testAdministratorChangingPasswordRevokesLink(): void
     {
         $link = $this->requestLink();
-        $command = new CommandTester(self::getContainer()->get(ChangeUserPasswordCommand::class));
-        $result = $command->run(['username' => 'recovery-test'], ['admin password', 'admin password']);
-        $this->assertSame(Command::SUCCESS, $result->statusCode);
+        $this->editAccount(password: 'admin password');
         $this->assertLinkRejected($link, 'admin password');
     }
 
@@ -230,6 +223,15 @@ final class ResetPasswordControllerTest extends WebTestCase
         yield 'mismatch' => [self::NEW_PASSWORD, 'Different password 42!'];
         $tooLong = str_repeat('é', 2048).'!';
         yield 'too many bytes' => [$tooLong, $tooLong];
+    }
+
+    private function editAccount(string $email = self::EMAIL, ?string $password = null): void
+    {
+        $accounts = self::getContainer()->get(AccountManager::class);
+        $admin = $accounts->create('recovery-test-admin', 'password', admin: true);
+        $user = $this->entityManager->find(User::class, $this->user->getId());
+        $this->assertInstanceOf(User::class, $user);
+        $accounts->edit($user, $admin, 'recovery-test', $email, admin: false, active: true, password: $password);
     }
 
     private function requestReset(string $email): string

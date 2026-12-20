@@ -21,20 +21,6 @@ final readonly class AccountManager
     ) {
     }
 
-    public function validateIdentity(string $username, ?string $email, ?User $user = null): void
-    {
-        if ('' === $username || trim($username) !== $username || mb_strlen($username, 'UTF-8') > 180 || 0 !== preg_match('/\p{C}/u', $username)) {
-            throw new \InvalidArgumentException('Enter a username of up to 180 characters without surrounding whitespace or control characters.');
-        }
-
-        $owner = $this->users->findOneBy(['username' => $username]);
-        if ($owner instanceof User && $owner !== $user) {
-            throw new \InvalidArgumentException('The username is already in use.');
-        }
-
-        $this->validateEmail($email, $user);
-    }
-
     public function create(string $username, #[\SensitiveParameter] string $password, ?string $email = null, bool $admin = false, bool $active = true): User
     {
         $this->validateIdentity($username, $email);
@@ -64,35 +50,26 @@ final readonly class AccountManager
         });
     }
 
-    public function changeEmail(User $user, ?string $email): void
+    public function delete(User $user, User $actor): void
     {
-        $this->validateEmail($email, $user);
-        $user->setEmail($email);
-        $this->save();
-    }
-
-    public function changePassword(User $user, #[\SensitiveParameter] string $password): void
-    {
-        $user->setPassword($this->hashPassword($user, $password));
-        $this->save();
-    }
-
-    public function setAdministrator(User $user, bool $admin): void
-    {
-        $this->updateAccess($user, !$admin, fn () => $this->assignAdminRole($user, $admin));
-    }
-
-    public function delete(User $user, ?User $actor): void
-    {
-        if ($actor instanceof User && $actor->getId() === $user->getId()) {
+        if ($actor->getId() === $user->getId()) {
             throw new \InvalidArgumentException('You cannot delete your own account.');
         }
 
         $this->updateAccess($user, true, fn () => $this->entityManager->remove($user));
     }
 
-    private function validateEmail(?string $email, ?User $user): void
+    private function validateIdentity(string $username, ?string $email, ?User $user = null): void
     {
+        if ('' === $username || trim($username) !== $username || mb_strlen($username, 'UTF-8') > 180 || 0 !== preg_match('/\p{C}/u', $username)) {
+            throw new \InvalidArgumentException('Enter a username of up to 180 characters without surrounding whitespace or control characters.');
+        }
+
+        $owner = $this->users->findOneBy(['username' => $username]);
+        if ($owner instanceof User && $owner !== $user) {
+            throw new \InvalidArgumentException('The username is already in use.');
+        }
+
         if (null !== $email) {
             $owner = $this->users->findOneByEmail(RecoveryEmail::normalize($email));
             if ($owner instanceof User && $owner !== $user) {
