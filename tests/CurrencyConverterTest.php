@@ -222,7 +222,7 @@ final class CurrencyConverterTest extends WebTestCase
 
     public function testSwapPreservesPrecisionAndUsesTheStoredReverseQuote(): void
     {
-        self::mockTime('2026-12-19T13:00:00Z');
+        self::mockTime('2026-12-21T13:00:00Z');
         $this->addRates();
         $live = $this->liveConverter();
         $live->set('amount', '3.50')->set('targetCurrency', 'JPY');
@@ -367,9 +367,19 @@ final class CurrencyConverterTest extends WebTestCase
         self::assertSelectorExists('#converter-target[disabled]');
     }
 
+    public function testFridayRatesStayCurrentOnSundayEvening(): void
+    {
+        self::mockTime('2026-12-20T23:28:13Z');
+        $this->addRates();
+
+        $this->liveConverter()->set('targetCurrency', 'USD');
+        self::assertSelectorTextContains('#converter-result', '2.00 USD');
+        self::assertSelectorNotExists('#converter-result:contains("Stale"), tbody tr:contains("Stale")');
+    }
+
     public function testMissingAndStaleRatesAreIdentifiedWithoutHidingOtherResults(): void
     {
-        self::mockTime('2026-12-19T13:00:00Z');
+        self::mockTime('2026-12-21T13:00:00Z');
         $this->addRates();
         $live = $this->liveConverter();
         $crawler = $live->render()->crawler();

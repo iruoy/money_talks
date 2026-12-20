@@ -112,7 +112,7 @@
             </details>
         {% endif %}
         {% if staleTargets is not empty %}
-            <p class="mt-4 text-sm">{{ 'Rates marked stale were published more than 48 hours ago.'|trans }}</p>
+            <p class="mt-4 text-sm">{{ 'Rates become stale after 48 hours, excluding weekends (UTC).'|trans }}</p>
         {% endif %}
         <twig:Card class="mt-5">
             <twig:Table :caption="'Conversion results'|trans" class="table-stack" :zebra="true" :pinRows="true" size="sm">

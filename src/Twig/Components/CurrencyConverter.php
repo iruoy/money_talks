@@ -191,10 +191,9 @@ final class CurrencyConverter
     /** @return list<string> */
     public function getStaleTargetCodes(): array
     {
-        // Allow four 12-hour publication intervals before marking a rate stale.
-        $cutoff = $this->clock->now()->sub(new \DateInterval('PT48H'));
+        $now = $this->clock->now();
 
-        return array_keys(array_filter($this->getResults(), static fn (ConversionResult $result): bool => $result->quote->publishedAt < $cutoff));
+        return array_keys(array_filter($this->getResults(), static fn (ConversionResult $result): bool => $result->quote->isStaleAt($now)));
     }
 
     public function hydrateText(mixed $value): string

@@ -126,7 +126,7 @@ Queued: Queued
 'Quotes in both directions': 'Quotes in both directions'
 'Rate history': 'Rate history'
 'Rates are stored provider quotes. Browsing does not fetch new rates.': 'Rates are stored provider quotes. Browsing does not fetch new rates.'
-'Rates marked stale were published more than 48 hours ago.': 'Rates marked stale were published more than 48 hours ago.'
+'Rates become stale after 48 hours, excluding weekends (UTC).': 'Rates become stale after 48 hours, excluding weekends (UTC).'
 'Record counts': 'Record counts'
 'Recovery email': 'Recovery email'
 'Recovery email address': 'Recovery email address'

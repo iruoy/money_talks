@@ -17,4 +17,14 @@ final readonly class ExchangeRateQuote
         public \DateTimeImmutable $retrievedAt,
     ) {
     }
+
+    public function isStaleAt(\DateTimeImmutable $now): bool
+    {
+        $start = $this->publishedAt->setTimezone(new \DateTimeZone('UTC'));
+        if ((int) $start->format('N') >= 6) {
+            $start = $start->modify('next Monday');
+        }
+
+        return $now > $start->modify('+2 weekdays');
+    }
 }
