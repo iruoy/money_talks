@@ -54,16 +54,65 @@ Run the commands against the same environment as the application:
 
 ```sh
 symfony console app:user:create alice
+symfony console app:user:create bob --email=bob@example.com
 symfony console app:user:list
+symfony console app:user:change-email alice alice@example.com
 symfony console app:user:change-password alice
 symfony console app:user:delete alice
 ```
 
 Create and change-password ask for the new password twice in a terminal.
 The prompts hide what you type. If the terminal cannot hide the input, the
-command stops. Pass only the username on the command line.
+command stops. Do not pass passwords on the command line.
+Recovery email addresses are optional and must be unique regardless of case.
+Users sign in with their username, not their recovery email address.
 The list command prints usernames only. Delete defaults to no and only deletes
 the account when you answer `yes` or `y`.
+
+## Password recovery
+
+Run the database migrations when deploying recovery, including on an existing
+installation:
+
+```sh
+symfony console doctrine:migrations:migrate --no-interaction --allow-no-migration
+```
+
+An account needs a recovery email address to receive a reset link. An
+administrator can add or update the optional, case-insensitively unique address
+with the user commands above. For an account without a recovery address, an
+administrator can change the password with `app:user:change-password`. Users
+still sign in with their username.
+
+Set `MAILER_FROM_ADDRESS` to the sender address. Its default is
+`no-reply@example.com`. Set `MAILER_DSN` to a working mail transport. Its
+default, `null://null`, discards mail. Store transport credentials in the
+deployment environment or Symfony's secrets vault, not in this README or
+committed files. Set `DEFAULT_URI` to the trusted browser-facing origin,
+including the scheme and any port, such as `https://money.example.com`.
+Recovery emails use this origin for their links.
+
+Email delivery is queued. Run a worker in the same environment as the
+application and keep it running:
+
+```sh
+symfony console messenger:consume async
+```
+
+For local Docker testing, start the services and application as described in
+**Run locally**, set `DEFAULT_URI` in `.env.local` to the URL printed by
+`symfony serve`, and start the worker in another terminal. Symfony CLI detects
+the Docker Mailpit transport. Find the Mailpit web interface port with
+`docker compose port mailer 8025` and open the reported address in a browser.
+Create a user with a recovery email, use **Forgot your password?** on the sign-in
+page, and submit that address. Open the message in Mailpit, follow its link,
+set a new password, and sign in with the username and new password.
+
+Reset links expire after one hour. An account cannot request another reset
+within one hour. The application processes at most five valid recovery form
+submissions per IP address per hour. The response does not confirm
+whether an address belongs to an account. The IP allowlist applies to every
+recovery route, including the reset link.
 
 ## Sign-in security
 
