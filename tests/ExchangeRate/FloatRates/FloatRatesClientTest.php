@@ -63,6 +63,26 @@ final class FloatRatesClientTest extends TestCase
         }
     }
 
+    public function testSkipsWithdrawnCurrenciesButStillRequestsCurrentAndUnrecognizedCodes(): void
+    {
+        $http = new MockHttpClient([
+            new MockResponse(<<<'HTML'
+                <a href="/daily/byr.json">Belarusian ruble (old)</a>
+                <a href="/daily/byn.json">Belarusian ruble</a>
+                <a href="/daily/BGN.json">Bulgarian lev</a>
+                <a href="/daily/zzz.json">New currency</a>
+                HTML),
+            new MockResponse('{"eur":{}}'),
+            new MockResponse('invalid JSON'),
+        ]);
+
+        $result = new FloatRatesClient($http, self::ORIGIN)->fetchFeeds();
+
+        $this->assertSame(['BYN' => '{"eur":{}}', 'ZZZ' => 'invalid JSON'], $result->bodies);
+        $this->assertSame([], $result->errors);
+        $this->assertSame(3, $http->getRequestsCount());
+    }
+
     public function testConcurrentRequestsAreLimitedToSixAtATime(): void
     {
         $sources = ['usd', 'eur', 'cad', 'aud', 'nzd', 'jpy', 'cny', 'mxn'];

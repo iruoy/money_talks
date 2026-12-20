@@ -2,6 +2,8 @@
 
 namespace App\ExchangeRate\FloatRates;
 
+use Brick\Money\CurrencyType;
+use Brick\Money\IsoCurrencyProvider;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -64,11 +66,20 @@ final readonly class FloatRatesClient
 
         $document = \Dom\HTMLDocument::createFromString($html, \LIBXML_NOERROR, 'UTF-8');
         $origin = preg_quote($this->origin, '~');
+        $currencies = IsoCurrencyProvider::getInstance()->getAvailableCurrencies();
         $paths = [];
         foreach ($document->querySelectorAll('a[href]') as $link) {
-            if (1 === preg_match('~\A(?:'.$origin.'/|/?)daily/([a-z]{3})\.json\z~i', trim($link->getAttribute('href') ?? ''), $matches)) {
-                $paths[strtoupper($matches[1])] = '/daily/'.strtolower($matches[1]).'.json';
+            if (1 !== preg_match('~\A(?:'.$origin.'/|/?)daily/([a-z]{3})\.json\z~i', trim($link->getAttribute('href') ?? ''), $matches)) {
+                continue;
             }
+
+            // FloatRates still lists withdrawn currencies whose feeds return PHP notices.
+            $code = strtoupper($matches[1]);
+            if (isset($currencies[$code]) && CurrencyType::IsoHistorical === $currencies[$code]->getCurrencyType()) {
+                continue;
+            }
+
+            $paths[$code] = '/daily/'.strtolower($code).'.json';
         }
 
         return $paths;
