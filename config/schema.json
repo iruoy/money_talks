@@ -12499,6 +12499,28 @@
                             "enabled": false
                         }
                     },
+                    "clock": {
+                        "anyOf": [
+                            {
+                                "$ref": "#/$defs/types/object_null",
+                                "properties": {
+                                    "enabled": {
+                                        "$ref": "#/$defs/types/boolean",
+                                        "default": false
+                                    }
+                                },
+                                "additionalProperties": false
+                            },
+                            {
+                                "type": [
+                                    "boolean"
+                                ]
+                            }
+                        ],
+                        "default": {
+                            "enabled": false
+                        }
+                    },
                     "html": {
                         "anyOf": [
                             {
@@ -12732,11 +12754,9 @@
                                             }
                                         ],
                                         "default": [
-                                            [
-                                                "-",
-                                                "*",
-                                                "+"
-                                            ]
+                                            "-",
+                                            "*",
+                                            "+"
                                         ]
                                     }
                                 },
@@ -12924,6 +12944,157 @@
                     }
                 },
                 "additionalProperties": false
+            },
+            "ux_pagination": {
+                "$ref": "#/$defs/types/object_null_or_true",
+                "properties": {
+                    "items_per_page": {
+                        "$ref": "#/$defs/types/integer",
+                        "minimum": 1,
+                        "maximum": 9223372036854775806,
+                        "default": 20,
+                        "description": "Default number of items per page"
+                    },
+                    "max_offset": {
+                        "$ref": "#/$defs/types/integer",
+                        "minimum": 0,
+                        "default": 100000,
+                        "description": "Maximum offset accepted by numbered pagination; use cursor pagination for larger datasets"
+                    },
+                    "page_parameter": {
+                        "$ref": "#/$defs/types/scalar",
+                        "default": "page",
+                        "description": "Query parameter name for page number"
+                    },
+                    "cursor_parameter": {
+                        "$ref": "#/$defs/types/scalar",
+                        "default": "cursor",
+                        "description": "Query parameter name for the cursor (cursor-based pagination)"
+                    },
+                    "navigation": {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "properties": {
+                            "mode": {
+                                "anyOf": [
+                                    {
+                                        "enum": [
+                                            "!php/enum Symfony\\UX\\Pagination\\Navigation\\NavigationMode::Sliding",
+                                            "sliding",
+                                            "!php/enum Symfony\\UX\\Pagination\\Navigation\\NavigationMode::Fixed",
+                                            "fixed",
+                                            "!php/enum Symfony\\UX\\Pagination\\Navigation\\NavigationMode::Full",
+                                            "full",
+                                            null
+                                        ]
+                                    },
+                                    {
+                                        "$ref": "#/$defs/types/param"
+                                    }
+                                ],
+                                "default": "sliding",
+                                "description": "Default numbered navigation mode"
+                            },
+                            "size": {
+                                "$ref": "#/$defs/types/integer",
+                                "minimum": 1,
+                                "default": 5,
+                                "description": "Default navigation window size"
+                            }
+                        },
+                        "additionalProperties": false,
+                        "default": {
+                            "mode": "sliding",
+                            "size": 5
+                        }
+                    },
+                    "theme": {
+                        "$ref": "#/$defs/types/scalar",
+                        "default": "@UXPagination/theme/default.html.twig",
+                        "description": "Twig template used to render pagination"
+                    },
+                    "cursor": {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "properties": {
+                            "secret": {
+                                "$ref": "#/$defs/types/scalar",
+                                "default": "%kernel.secret%",
+                                "description": "The secret used to sign opaque cursors"
+                            }
+                        },
+                        "additionalProperties": false,
+                        "default": {
+                            "secret": "%kernel.secret%"
+                        }
+                    },
+                    "paginators": {
+                        "$ref": "#/$defs/types/object_null_or_true",
+                        "additionalProperties": {
+                            "$ref": "#/$defs/types/object_null_or_true",
+                            "properties": {
+                                "items_per_page": {
+                                    "$ref": "#/$defs/types/integer",
+                                    "minimum": 1,
+                                    "maximum": 9223372036854775806
+                                },
+                                "max_offset": {
+                                    "$ref": "#/$defs/types/integer",
+                                    "minimum": 0
+                                },
+                                "page_parameter": {
+                                    "$ref": "#/$defs/types/scalar"
+                                },
+                                "cursor_parameter": {
+                                    "$ref": "#/$defs/types/scalar"
+                                },
+                                "navigation": {
+                                    "$ref": "#/$defs/types/object_null_or_true",
+                                    "properties": {
+                                        "mode": {
+                                            "anyOf": [
+                                                {
+                                                    "enum": [
+                                                        "!php/enum Symfony\\UX\\Pagination\\Navigation\\NavigationMode::Sliding",
+                                                        "sliding",
+                                                        "!php/enum Symfony\\UX\\Pagination\\Navigation\\NavigationMode::Fixed",
+                                                        "fixed",
+                                                        "!php/enum Symfony\\UX\\Pagination\\Navigation\\NavigationMode::Full",
+                                                        "full",
+                                                        null
+                                                    ]
+                                                },
+                                                {
+                                                    "$ref": "#/$defs/types/param"
+                                                }
+                                            ]
+                                        },
+                                        "size": {
+                                            "$ref": "#/$defs/types/integer",
+                                            "minimum": 1
+                                        }
+                                    },
+                                    "additionalProperties": false
+                                }
+                            },
+                            "additionalProperties": false
+                        }
+                    }
+                },
+                "additionalProperties": false,
+                "default": {
+                    "items_per_page": 20,
+                    "max_offset": 100000,
+                    "page_parameter": "page",
+                    "cursor_parameter": "cursor",
+                    "navigation": {
+                        "mode": "sliding",
+                        "size": 5
+                    },
+                    "theme": "@UXPagination/theme/default.html.twig",
+                    "cursor": {
+                        "secret": "%kernel.secret%"
+                    },
+                    "paginators": []
+                }
             },
             "ux_toolkit": {
                 "$ref": "#/$defs/types/object_null_or_true",
@@ -13441,6 +13612,9 @@
         "ux_icons": {
             "$ref": "#/$defs/nodes/ux_icons"
         },
+        "ux_pagination": {
+            "$ref": "#/$defs/nodes/ux_pagination"
+        },
         "ux_toolkit": {
             "$ref": "#/$defs/nodes/ux_toolkit"
         },
@@ -13551,6 +13725,9 @@
                 },
                 "ux_icons": {
                     "$ref": "#/$defs/nodes/ux_icons"
+                },
+                "ux_pagination": {
+                    "$ref": "#/$defs/nodes/ux_pagination"
                 },
                 "ux_toolkit": {
                     "$ref": "#/$defs/nodes/ux_toolkit"
@@ -13663,6 +13840,9 @@
                 "ux_icons": {
                     "$ref": "#/$defs/nodes/ux_icons"
                 },
+                "ux_pagination": {
+                    "$ref": "#/$defs/nodes/ux_pagination"
+                },
                 "ux_toolkit": {
                     "$ref": "#/$defs/nodes/ux_toolkit"
                 },
@@ -13772,6 +13952,9 @@
                 },
                 "ux_icons": {
                     "$ref": "#/$defs/nodes/ux_icons"
+                },
+                "ux_pagination": {
+                    "$ref": "#/$defs/nodes/ux_pagination"
                 },
                 "ux_toolkit": {
                     "$ref": "#/$defs/nodes/ux_toolkit"
