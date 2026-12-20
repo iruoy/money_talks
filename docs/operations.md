@@ -9,7 +9,9 @@ and use the deployment's configuration, for example with `--env=prod`.
 
 ```sh
 symfony console app:user:create alice
+symfony console app:user:create bob --email=bob@example.com
 symfony console app:user:list
+symfony console app:user:change-email alice alice@example.com
 symfony console app:user:change-password alice
 symfony console app:user:delete alice
 ```
@@ -19,6 +21,11 @@ a hidden password. They fail if input cannot be hidden. Do not put passwords on
 the command line. The list prints usernames only. Delete defaults to no; answer
 `yes` or `y` to confirm. Changing a password invalidates that user's existing
 remember-me cookies.
+
+Recovery email addresses are optional and must be unique regardless of case.
+Users sign in with their username, not their recovery email address.
+See [Password recovery](../README.md#password-recovery) for mail configuration
+and worker startup.
 
 ## IP allowlist
 

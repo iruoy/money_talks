@@ -25,6 +25,7 @@
                 <input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('authenticate') }}">
                 <twig:Button type="submit" color="primary">{{ 'Sign in'|trans }}</twig:Button>
             </form>
+            <a class="link link-primary" href="{{ path('app_forgot_password_request') }}">{{ 'Forgot your password?'|trans }}</a>
         </twig:Card:Body>
     </twig:Card>
 {% endblock %}

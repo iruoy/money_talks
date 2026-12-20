@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Tests\Command;
 
+use App\Command\ChangeUserEmailCommand;
 use App\Command\ChangeUserPasswordCommand;
 use App\Command\CreateUserCommand;
 use App\Command\DeleteUserCommand;
@@ -63,6 +64,7 @@ final class UserCommandsTest extends KernelTestCase
         $this->entityManager->clear();
         $user = $this->repository->findOneBy(['username' => 'zebra']);
         $this->assertInstanceOf(User::class, $user);
+        $this->assertNull($user->getEmail());
         $this->assertSame(['ROLE_USER'], $user->getRoles());
         $this->assertNotSame($password, $user->getPassword());
         $this->assertTrue($this->hasher->isPasswordValid($user, $password));
@@ -131,6 +133,61 @@ final class UserCommandsTest extends KernelTestCase
         $this->assertNotSame($newPassword, $reloaded->getPassword());
         $this->assertTrue($this->hasher->isPasswordValid($reloaded, $newPassword));
         $this->assertFalse($this->hasher->isPasswordValid($reloaded, $oldPassword));
+    }
+
+    public function testCreateWithRecoveryEmailRejectsInvalidAndDuplicateAddresses(): void
+    {
+        $create = new CommandTester(self::getContainer()->get(CreateUserCommand::class));
+        $password = 'test password';
+        foreach (['', 'not-an-email', str_repeat('a', 250).'@example.com'] as $email) {
+            $invalid = $create->run(['username' => 'alice', '--email' => $email], interactive: false);
+            $this->assertSame(Command::FAILURE, $invalid->statusCode);
+            $this->assertStringContainsString('Enter a valid recovery email address.', $invalid->getDisplay());
+        }
+
+        $created = $create->run(['username' => 'alice', '--email' => ' Alice+Recovery@EXAMPLE.COM '], [$password, $password]);
+        $this->assertSame(Command::SUCCESS, $created->statusCode);
+        $this->entityManager->clear();
+
+        $alice = $this->repository->findOneBy(['username' => 'alice']);
+        $this->assertInstanceOf(User::class, $alice);
+        $this->assertSame('alice+recovery@example.com', $alice->getEmail());
+
+        $duplicate = $create->run(['username' => 'bob', '--email' => 'ALICE+RECOVERY@example.com'], interactive: false);
+        $this->assertSame(Command::FAILURE, $duplicate->statusCode);
+        $this->assertStringContainsString('The recovery email address is already in use.', $duplicate->getDisplay());
+        $this->assertSame(1, $this->repository->count());
+    }
+
+    public function testChangeRecoveryEmailValidatesAndUpdatesOnlyTheAddress(): void
+    {
+        $alice = $this->saveUser('test password');
+        $hash = $alice->getPassword();
+        $bob = (new User())->setUsername('bob')->setPassword('unused')->setEmail('bob@example.com');
+        $this->entityManager->persist($bob);
+        $this->entityManager->flush();
+        $change = new CommandTester(self::getContainer()->get(ChangeUserEmailCommand::class));
+
+        $missing = $change->run(['username' => 'missing', 'email' => 'alice@example.com']);
+        $this->assertSame(Command::FAILURE, $missing->statusCode);
+        $this->assertStringContainsString('User account not found.', $missing->getDisplay());
+        $this->assertSame(Command::FAILURE, $change->run(['username' => 'alice', 'email' => 'invalid'])->statusCode);
+        $this->assertSame(Command::SUCCESS, $change->run(['username' => 'alice', 'email' => 'first@example.com'])->statusCode);
+        $duplicate = $change->run(['username' => 'alice', 'email' => ' BOB@example.COM ']);
+        $this->assertSame(Command::FAILURE, $duplicate->statusCode);
+        $this->assertStringContainsString('The recovery email address is already in use.', $duplicate->getDisplay());
+        $this->assertSame('first@example.com', $alice->getEmail());
+
+        $this->assertSame(Command::SUCCESS, $change->run(['username' => 'alice', 'email' => ' ALICE@example.COM '])->statusCode);
+        $this->assertSame(Command::SUCCESS, $change->run(['username' => 'alice', 'email' => 'alice@example.com'])->statusCode);
+        $this->entityManager->clear();
+
+        $reloaded = $this->repository->findOneBy(['username' => 'alice']);
+        $this->assertInstanceOf(User::class, $reloaded);
+        $this->assertSame($alice->getId(), $reloaded->getId());
+        $this->assertSame($hash, $reloaded->getPassword());
+        $this->assertSame('alice@example.com', $reloaded->getEmail());
+        $this->assertNull($this->repository->findOneByEmail('first@example.com'));
     }
 
     public function testDeleteRequiresAnAffirmativeAnswer(): void

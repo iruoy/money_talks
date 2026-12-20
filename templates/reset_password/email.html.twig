@@ -1,0 +1,8 @@
+<h1>{{ 'Reset your Money Talks password'|trans }}</h1>
+
+<p>{{ 'To choose a new password, open this link:'|trans }}</p>
+<p><a href="{{ resetUrl }}">{{ resetUrl }}</a></p>
+
+{% set expiry = resetToken.expirationMessageKey|trans(resetToken.expirationMessageData, 'ResetPasswordBundle') %}
+<p>{{ 'The link expires in %expiry%. After it expires, request a new link from the sign-in page.'|trans({'%expiry%': expiry}) }}</p>
+<p>{{ 'If you did not ask to reset your password, you can ignore this email.'|trans }}</p>

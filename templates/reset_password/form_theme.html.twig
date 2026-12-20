@@ -1,0 +1,22 @@
+{% use 'form_div_layout.html.twig' %}
+
+{% block form_row_render %}
+    <div class="grid gap-1">
+        {{ form_label(form, null, {label_attr: {class: 'label whitespace-normal text-base-content'}}) }}
+        {{ form_widget(form, {attr: widget_attr.attr|merge({class: errors|length ? 'input input-error w-full' : 'input w-full'})}) }}
+        {{ form_help(form) }}
+        {{ form_errors(form) }}
+    </div>
+{% endblock %}
+
+{% block form_errors %}
+    {% if errors|length %}
+        <twig:Alert color="error">
+            <ul>
+                {% for error in errors %}
+                    <li id="{{ id ~ '_error' ~ loop.index }}">{{ error.message }}</li>
+                {% endfor %}
+            </ul>
+        </twig:Alert>
+    {% endif %}
+{% endblock %}

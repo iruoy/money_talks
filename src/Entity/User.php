@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Entity;
 
 use App\Repository\UserRepository;
+use App\Security\RecoveryEmail;
 use Doctrine\ORM\Mapping as ORM;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
@@ -12,6 +13,7 @@ use Symfony\Component\Security\Core\User\UserInterface;
 #[ORM\Entity(repositoryClass: UserRepository::class)]
 #[ORM\Table(name: '`user`')]
 #[ORM\UniqueConstraint(name: 'uniq_user_username', fields: ['username'])]
+#[ORM\UniqueConstraint(name: 'uniq_user_email', fields: ['email'])]
 class User implements UserInterface, PasswordAuthenticatedUserInterface
 {
     #[ORM\Id]
@@ -21,6 +23,9 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
 
     #[ORM\Column(length: 180)]
     private string $username;
+
+    #[ORM\Column(length: RecoveryEmail::MAX_LENGTH, nullable: true)]
+    private ?string $email = null;
 
     /**
      * @var list<string>
@@ -60,6 +65,18 @@ class User implements UserInterface, PasswordAuthenticatedUserInterface
         }
 
         return $username;
+    }
+
+    public function getEmail(): ?string
+    {
+        return $this->email;
+    }
+
+    public function setEmail(?string $email): static
+    {
+        $this->email = null === $email ? null : RecoveryEmail::normalize($email);
+
+        return $this;
     }
 
     /**
