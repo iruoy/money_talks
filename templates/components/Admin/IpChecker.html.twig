@@ -1,0 +1,29 @@
+<div {{ attributes }}>
+    {% set valid = this.valid %}
+    {% set matches = this.matches %}
+    <twig:Card variant="border">
+        <twig:Card:Body>
+            <twig:Card:Title>{{ 'Check IP access'|trans }}</twig:Card:Title>
+            <div>
+                <twig:Label for="check-ip-address">{{ 'Individual IPv4 or IPv6 address'|trans }}</twig:Label>
+                <twig:Input class="w-full font-mono" id="check-ip-address" name="address" data-model="address" :value="address" />
+            </div>
+            {% if address|trim is empty %}
+                <p>{{ 'Enter an IP address to check access.'|trans }}</p>
+            {% elseif not valid %}
+                <twig:Alert color="error">{{ 'Enter a valid individual IPv4 or IPv6 address.'|trans }}</twig:Alert>
+            {% else %}
+                {% if matches is empty %}
+                    <twig:Alert color="error">{{ 'Denied: no allowlist rules match this address.'|trans }}</twig:Alert>
+                {% else %}
+                    <twig:Alert color="success">{{ 'Permitted: this address matches the following rules.'|trans }}</twig:Alert>
+                    <ul class="list-disc pl-5">
+                        {% for match in matches %}
+                            <li><code>{{ match.address }}</code>{% if match.description %} — {{ match.description }}{% endif %}</li>
+                        {% endfor %}
+                    </ul>
+                {% endif %}
+            {% endif %}
+        </twig:Card:Body>
+    </twig:Card>
+</div>
