@@ -1,8 +1,9 @@
 # Architecture and trade-offs
 
 Money Talks is a Symfony application backed by PostgreSQL. Twig and Symfony UX
-Live Components render the converter and history view. Selecting a conversion
-result opens the history for that pair. Both views query stored quotes, so
+Live Components render the converter and history view. Choosing a target or
+selecting a result opens the history for that pair. Swapping currencies keeps
+the entered amount and uses the stored reverse quote. Both views query stored quotes, so
 using the application does not depend on FloatRates responding at request time.
 See [operations](operations.md) for synchronization and deployment commands.
 
@@ -14,8 +15,12 @@ default file lock coordinates runs on one host. Deployments that run the
 command on multiple hosts need a shared non-expiring lock store. The worker
 runs every 12 hours from startup and does not replay missed runs.
 
-Each run discovers the available currency feeds from the FloatRates JSON feed
-index, then downloads them in batches of up to six concurrent requests.
+Each run reads the FloatRates JSON feed index. The index includes currencies
+that FloatRates no longer quotes. The client skips source codes that Brick
+Money marks as withdrawn and requests all other feeds, including new codes
+that Brick Money does not recognize yet.
+
+The client downloads feeds in batches of up to six concurrent requests.
 Requests have time limits and do not follow redirects. Transport failures and
 selected HTTP errors get one retry, except that HTTP errors with a
 `Retry-After` header are left to a later run. A discovery failure stops the
@@ -84,11 +89,11 @@ missing dates.
 
 ## Limitations and possible improvements
 
-- FloatRates is the only provider. The daily feeds do not backfill earlier
-  observations. An outage, missed run or fresh installation can leave gaps.
-  The converter marks quotes published more than 48 hours ago as stale. Add
-  alerts for missed or partial imports, and consider a backfill source with
-  explicit provider provenance if more complete history is needed.
+- FloatRates is the only provider. The [historical import](operations.md#import-historical-rates)
+  fills gaps using daily averages from XML. The XML has lower precision than
+  the daily JSON and reports only a date. The importer records that date at
+  midnight UTC and leaves existing quotes and the latest rates unchanged.
+  The converter marks quotes published more than 48 hours ago as stale.
 - Conversion needs a stored pair. The app does not infer a rate through a
   third currency. Any future cross-rate calculations would need explicit
   rules for differing publication times and rounding.
@@ -100,8 +105,35 @@ missing dates.
 
 ## Development time
 
-The Git history gives an estimate of about 108 minutes through issue #11
-(`684b732`) and about 113 minutes including issue #12. The estimate sorts commit timestamps from
-`git log --format=%ct <revision>` and sums adjacent gaps of 30 minutes or less.
-This measures time between nearby commits, not labor hours. It does not account
-for overlapping work or work outside those intervals.
+Four local Codex sessions recorded about **1 hour 57 minutes** of activity in
+this repository from 18 to 20 December 2026. I grouped each request by its
+main purpose and rounded the totals to the nearest minute.
+
+| Time | Work |
+| ---: | --- |
+| 40 min | Tried Docker and FrankenPHP, checked ports and TLS certificates, then simplified local hosting with Symfony CLI and PostgreSQL. |
+| 35 min | Reviewed the assignment, decided how to store currency pairs and preserve precision, and wrote GitHub issues for the converter, API and admin portal. |
+| 25 min | Diagnosed the database and IP access problems, added login fixtures and the CSS build, and tested the setup instructions in a fresh checkout. |
+| 17 min | Updated dependencies, configured PHPStan, Rector and PHP CS Fixer, and organized the changes into commits. |
+
+The recorded durations of 101 requests add up to 3 hours 53 minutes.
+I excluded one gap of 1 hour 56 minutes with no recorded events.
+
+### Work on Conductor
+
+Conductor automated the GitHub issues. Two Codex sessions in that project
+included 21 requests that mentioned Money Talks or FloatRates. They took
+2 hours 22 minutes. About 5 minutes overlapped with the sessions above,
+leaving **2 hours 17 minutes** of additional activity.
+
+| Additional time | Work |
+| ---: | --- |
+| 22 min | Set issue dependencies, chose models and configured separate PostgreSQL databases and test commands for each workspace. |
+| 37 min | Fixed how Conductor handled GitHub status updates that arrived out of order and verified that approved pull requests merged. |
+| 70 min | Resolved merge conflicts, recovered stalled runs and enabled automatic fixes for review findings. |
+| 8 min | Changed how Conductor displayed messages from AI agents in its activity log. |
+
+The combined total was **4 hours 14 minutes 33 seconds** (about **4 hours
+15 minutes**). Each table rounds separately. The logs include work on
+Conductor itself. They cannot establish personal working time or how long
+the AI system spent implementing each issue.

@@ -7,39 +7,24 @@ and use the deployment's configuration, for example with `--env=prod`.
 
 ## Users
 
-```sh
-symfony console app:user:create alice
-symfony console app:user:create bob --email=bob@example.com
-symfony console app:user:list
-symfony console app:user:change-email alice alice@example.com
-symfony console app:user:change-password alice
-symfony console app:user:delete alice
-```
-
-Create and change-password require an interactive terminal and prompt twice for
-a hidden password. They fail if input cannot be hidden. Do not put passwords on
-the command line. The list prints usernames only. Delete defaults to no; answer
-`yes` or `y` to confirm. Changing a password invalidates that user's existing
+Sign in as an administrator and open **Administration** > **Users** to create,
+edit or delete accounts. Choose **Edit** to change a password, recovery email
+or administrator privileges. Changing a password invalidates the user's
 remember-me cookies.
 
 Recovery email addresses are optional and must be unique regardless of case.
-Users sign in with their username, not their recovery email address.
-See [Password recovery](../README.md#password-recovery) for mail configuration
+Users sign in with their username.
+See [Password recovery](guide.md#password-recovery) for mail configuration
 and worker startup.
 
 ## IP allowlist
 
-The allowlist is empty initially. HTTP requests from unlisted clients receive 403
-before authentication, even with an existing session. Console commands remain
-available so an administrator can restore access. Add IPv4 or IPv6 addresses or
-CIDR networks, list entries, and remove entries:
+Local setup allows `127.0.0.1` and `::1`. Unlisted clients receive HTTP 403
+before authentication, even with an existing session.
 
-```sh
-symfony console app:allowed-ip:add 192.0.2.0/24
-symfony console app:allowed-ip:add ::1
-symfony console app:allowed-ip:list
-symfony console app:allowed-ip:remove 192.0.2.0/24
-```
+Open **Administration** > **Allowed IP entries** to manage IPv4 addresses,
+IPv6 addresses and CIDR networks. Check the new address before removing an
+old entry. The portal requires at least one entry that covers your current IP.
 
 Behind a reverse proxy, configure `SYMFONY_TRUSTED_PROXIES` with the proxy
 addresses and `SYMFONY_TRUSTED_HEADERS` with the headers they set, for example
@@ -71,6 +56,21 @@ directory. For multiple hosts, configure a shared non-expiring lock store, such
 as a PostgreSQL advisory lock backend (`postgresql+advisory://...`). The manual
 command and scheduler worker use the same nonblocking lock.
 
+### Import historical rates
+
+Run the daily update first. To fill gaps for one base currency, pass the
+currency code and either one past date or an inclusive range of UTC dates.
+
+```sh
+symfony console app:exchange-rates:import-history EUR 2026-12-01 2026-12-15
+```
+
+The command reads [FloatRates historical XML](https://www.floatrates.com/historical-exchange-rates.html)
+from the last date backwards. It only inserts pairs that have a newer stored
+quote and no quote on the reported day. It skips pairs if either rate rounds
+to zero. Each date commits separately, so a failed run can be retried safely.
+The command shares the daily update lock and runs only when invoked manually.
+
 ### Scheduler worker
 
 Start one long-lived worker and use a process manager to restart it if it exits:
@@ -97,6 +97,13 @@ Use `APP_ENV=prod`, a production `DATABASE_URL`, and a private random
 vault, not committed files. Use the same secret on all instances; changing it
 invalidates remember-me cookies. Serve the application over HTTPS and configure
 trusted proxies as described above. Run migrations for the deployed database.
+
+On a fresh database, migrations leave the user and IP allowlist tables empty.
+Provision an active administrator and allow that administrator's client IP
+during deployment. If every administrator loses access, restore the account
+or allowlist entry through the deployment process. Local setup deletes the
+database and installs a public development password.
+
 Build CSS and clear the cache before compiling production assets so AssetMapper
 does not reuse an older stylesheet:
 
@@ -108,23 +115,26 @@ symfony console asset-map:compile --env=prod
 
 ## Tests and quality checks
 
-Build CSS and create and migrate the separate test database before running the
-suite. Check the test database configuration before creating or migrating it.
+Start the Compose database or set `DATABASE_URL` in `.env.test.local` for a
+local PostgreSQL server. Symfony ignores `.env.local` during tests. Doctrine
+adds `_test` to the database name. Build CSS and prepare the test database
+before the first run.
 
 ```sh
 symfony console tailwind:build
 symfony console doctrine:database:create --env=test --if-not-exists
 symfony console doctrine:migrations:migrate --env=test --no-interaction
-make test
+composer run test
 ```
 
-`make test` runs PHPUnit. `make check` runs PHPStan, Rector in dry-run mode and
-PHP CS Fixer in check mode without changing source files. `make fix` applies
-Rector and PHP CS Fixer changes. Validate the container, configuration, templates
-and migrated test schema with:
+`composer run check` runs PHPStan, Rector and PHP CS Fixer without changing
+source files. Use `composer run fix` to apply the suggested code changes.
+The [Composer scripts](guide.md#composer-scripts) also let you run each check
+separately. Run the following commands to check the code, container,
+configuration, templates and test schema.
 
 ```sh
-make check
+composer run check
 symfony console lint:container --env=test
 symfony console lint:yaml config/ --env=test
 symfony console lint:twig templates/ --env=test
