@@ -42,12 +42,9 @@ Stop with `composer run stop && docker compose down`. The database volume persis
 
 An AI system implemented every GitHub issue without my intervention.
 [Local Codex logs](docs/architecture.md#development-time) show about
-**6 hours 6 minutes** of activity, counting overlapping sessions once.
-
-- **Money Talks (3 h 49 min)** covered planning, setup, documentation, imports,
-  the converter, admin pages, translations and review fixes.
-- **Conductor (2 h 17 min)** covered setting up the automation, fixing GitHub
-  status updates, resolving merge conflicts and recovering stalled runs.
+**3 hours 49 minutes** of activity in this repository. That covered planning,
+setup, documentation, imports, the converter, admin pages, translations and
+review fixes.
 
 ## Further reading
 

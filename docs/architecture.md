@@ -105,17 +105,16 @@ missing dates.
 
 ## Development time
 
-Local Codex logs show about **6 hours 6 minutes** of activity from 18 to
-20 December 2026, through commit `8a0811f`. I counted overlapping sessions
-once and grouped each request by its main purpose. The logs cannot establish
-personal working time or how long the AI system spent implementing each issue.
+Four local Codex sessions recorded about **3 hours 49 minutes** of activity
+in this repository from 18 to 20 December 2026, through commit `8a0811f`.
+The logs cannot establish personal working time or how long the AI system
+spent implementing each issue.
 
-### Work on Money Talks
-
-Four local sessions recorded **3 hours 49 minutes** of activity in this
-repository. The durations of 119 Codex turns added up to 9 hours 35 minutes.
+The durations of 119 Codex turns added up to 9 hours 35 minutes.
 I excluded two gaps with no recorded events (1 hour 56 minutes and
 3 hours 50 minutes) and counted the automated review once.
+I grouped each request by its main purpose and rounded the totals to the
+nearest minute.
 
 | Time | Work |
 | ---: | --- |
@@ -130,19 +129,3 @@ I excluded two gaps with no recorded events (1 hour 56 minutes and
 | 28 min | Updated responsive layouts, added Symfony UX Pagination and stabilized the admin tables during page changes. |
 | 11 min | Added a target currency selector and a swap button to the converter. |
 | 29 min | Reviewed the changes, fixed five findings, tested imports under Czech collation and measured quote lookups on later pages. |
-
-### Work on Conductor
-
-Conductor automated the GitHub issues. Two Codex sessions in that project
-included 21 requests that mentioned Money Talks or FloatRates. They took
-2 hours 22 minutes. About 5 minutes overlapped with the sessions above,
-leaving **2 hours 17 minutes** of additional activity.
-
-| Additional time | Work |
-| ---: | --- |
-| 22 min | Set issue dependencies, chose models and configured separate PostgreSQL databases and test commands for each workspace. |
-| 37 min | Fixed how Conductor handled GitHub status updates that arrived out of order and verified that approved pull requests merged. |
-| 70 min | Resolved merge conflicts, recovered stalled runs and enabled automatic fixes for review findings. |
-| 8 min | Changed how Conductor displayed messages from AI agents in its activity log. |
-
-All times are rounded to the nearest minute.
