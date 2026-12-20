@@ -1,22 +1,16 @@
-{% extends 'base.html.twig' %}
-{% form_theme requestForm 'reset_password/form_theme.html.twig' %}
+{% extends 'security/layout.html.twig' %}
+{% form_theme requestForm 'form_theme.html.twig' %}
 
-{% block title %}{{ 'Reset your password'|trans }} | {{ parent() }}{% endblock %}
+{% block heading %}{{ 'Reset your password'|trans }}{% endblock %}
 
-{% block body %}
-    <twig:Card variant="border" class="mx-auto max-w-sm">
-        <twig:Card:Body>
-            <twig:Card:Title as="h1">{{ 'Reset your password'|trans }}</twig:Card:Title>
-            {% for error in app.flashes('reset_password_error') %}
-                <twig:Alert color="error">{{ error|trans }}</twig:Alert>
-            {% endfor %}
-            <p>{{ 'Enter your recovery email address to request a password reset link.'|trans }}</p>
-            {{ form_start(requestForm, {attr: {class: 'grid gap-4'}}) }}
-                {{ form_errors(requestForm) }}
-                {{ form_row(requestForm.email) }}
-                <twig:Button type="submit" color="primary">{{ 'Send password reset email'|trans }}</twig:Button>
-            {{ form_end(requestForm) }}
-            <a class="link link-primary" href="{{ path('app_login') }}">{{ 'Back to sign in'|trans }}</a>
-        </twig:Card:Body>
-    </twig:Card>
+{% block content %}
+    {% for error in app.flashes('reset_password_error') %}
+        <twig:Alert color="error">{{ error|trans }}</twig:Alert>
+    {% endfor %}
+    <p>{{ 'Enter your recovery email address to request a password reset link.'|trans }}</p>
+    {{ form_start(requestForm, {attr: {class: 'grid gap-4'}}) }}
+        {{ form_errors(requestForm) }}
+        {{ form_row(requestForm.email) }}
+        <twig:Button type="submit" color="primary">{{ 'Send password reset email'|trans }}</twig:Button>
+    {{ form_end(requestForm) }}
 {% endblock %}

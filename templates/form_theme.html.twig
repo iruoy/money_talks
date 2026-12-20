@@ -1,11 +1,18 @@
 {% use 'form_div_layout.html.twig' %}
 
 {% block form_row_render %}
-    <div class="grid gap-1">
+    <div class="grid gap-1.5">
         {{ form_label(form, null, {label_attr: {class: 'label whitespace-normal text-base-content'}}) }}
         {{ form_widget(form, {attr: widget_attr.attr|merge({class: errors|length ? 'input input-error w-full' : 'input w-full'})}) }}
-        {{ form_help(form) }}
+        {{ form_help(form, {help_attr: {class: 'text-sm text-base-content/70'}}) }}
         {{ form_errors(form) }}
+    </div>
+{% endblock %}
+
+{% block checkbox_row %}
+    <div class="flex items-center gap-2">
+        {{ form_widget(form, {attr: {class: 'checkbox checkbox-sm checkbox-primary'}}) }}
+        {{ form_label(form, null, {label_attr: {class: 'label cursor-pointer whitespace-normal text-base-content'}}) }}
     </div>
 {% endblock %}
 

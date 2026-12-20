@@ -8,3 +8,17 @@
 @plugin "./daisyui.mjs" {
     themes: light --default, dark --prefersdark;
 }
+
+@variant max-lg {
+    .table-stack, .table-stack tbody { @apply block; }
+    .table-stack colgroup { @apply hidden; }
+    .table-stack thead { @apply sr-only; }
+    .table-stack tbody tr { @apply grid grid-cols-[1fr_auto] items-center gap-2 p-4 text-sm; }
+    .table-stack tbody :is(th, td) { @apply border-0 p-0 whitespace-normal wrap-anywhere; }
+    .table-stack td[data-label] { @apply col-span-full flex justify-between gap-3 text-right; }
+    .table-stack td[data-label]::before {
+        content: attr(data-label);
+        @apply shrink-0 text-left text-xs font-medium text-base-content/70;
+    }
+    .table-stack td:last-child:not([data-label], [colspan]) { @apply col-start-2 row-start-1; }
+}

@@ -1,11 +1,15 @@
 {%- props
-    ## string The visible title of the table and the name of its scroll region.
+    ## string The title of the table and the name of its scroll region.
     caption,
+    ## boolean Hide the caption visually when a heading already identifies the table.
+    hideCaption = false,
+    ## string|null Replace the scroll region on page changes to show the first row.
+    pageKey = null,
     ## 'xs'|'sm'|'md'|'lg'|'xl' The size of the table.
     size = 'md',
     ## boolean Whether the rows of the table have zebra stripes.
     zebra = false,
-    ## boolean Whether the rows inside `<thead>` and `<tfoot>` stick to the top and the bottom when the table scrolls.
+    ## boolean Limit the table height and keep the header and footer visible while scrolling.
     pinRows = false,
     ## boolean Whether the `<th>` columns stick to the sides when the table scrolls.
     pinCols = false
@@ -31,13 +35,20 @@
         },
     },
 ) -%}
-<div class="w-full overflow-x-auto" role="region" aria-label="{{ caption }}" tabindex="0">
+{% if not hideCaption %}
+    <twig:Card:Body>
+        <twig:Card:Title>{{ caption }}</twig:Card:Title>
+    </twig:Card:Body>
+{% endif %}
+<div {% if pageKey %}id="{{ pageKey }}"{% endif %}
+    class="w-full last:rounded-b-box {{ pinRows ? 'max-h-96 overflow-auto scroll-pt-14' : 'overflow-x-auto' }} {{ pageKey ? 'h-96 [scrollbar-gutter:stable]' }}"
+    role="region" aria-label="{{ caption }}" tabindex="0">
     <table
         {{ attributes.defaults({
             class: style.apply({size: size, zebra: zebra, pinRows: pinRows, pinCols: pinCols}),
         }) }}
     >
-        <caption class="p-3 text-left font-semibold">{{ caption }}</caption>
+        <caption class="sr-only">{{ caption }}</caption>
         {##- The content of the table: `<thead>`, `<tbody>` and `<tfoot>` elements with their rows and cells. -#}
         {%- block content %}{% endblock -%}
     </table>

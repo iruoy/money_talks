@@ -1,0 +1,17 @@
+{% extends 'base.html.twig' %}
+
+{% block title %}{{ block('heading') }} | {{ parent() }}{% endblock %}
+
+{% block body %}
+    <div class="card card-border mx-auto max-w-md bg-base-100 sm:mt-12">
+        <div class="card-body gap-4 sm:p-8">
+            <h1 class="card-title text-2xl">{% block heading %}{% endblock %}</h1>
+            {% block content %}{% endblock %}
+            <div class="grid justify-items-center gap-3 border-t border-base-300 pt-4 text-center">
+                {% block links %}
+                    <a class="link link-primary link-hover" href="{{ path('app_login') }}">{{ 'Back to sign in'|trans }}</a>
+                {% endblock %}
+            </div>
+        </div>
+    </div>
+{% endblock %}

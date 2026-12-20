@@ -1,16 +1,14 @@
-{% extends 'base.html.twig' %}
+{% extends 'security/layout.html.twig' %}
 
-{% block title %}{{ 'Check your email'|trans }} | {{ parent() }}{% endblock %}
+{% block heading %}{{ 'Check your email'|trans }}{% endblock %}
 
-{% block body %}
-    <twig:Card variant="border" class="mx-auto max-w-sm">
-        <twig:Card:Body>
-            <twig:Card:Title as="h1">{{ 'Check your email'|trans }}</twig:Card:Title>
-            <p>{{ 'If an account matches that email address, you will receive a password reset link.'|trans }}</p>
-            {% set expiry = resetToken.expirationMessageKey|trans(resetToken.expirationMessageData, 'ResetPasswordBundle') %}
-            <p>{{ 'The link expires in %expiry%. If you do not receive an email, check your spam folder.'|trans({'%expiry%': expiry}) }}</p>
-            <a class="link link-primary" href="{{ path('app_forgot_password_request') }}">{{ 'Request a new link after the link expires'|trans }}</a>
-            <a class="link link-primary" href="{{ path('app_login') }}">{{ 'Back to sign in'|trans }}</a>
-        </twig:Card:Body>
-    </twig:Card>
+{% block content %}
+    <p>{{ 'If an account matches that email address, you will receive a password reset link.'|trans }}</p>
+    {% set expiry = resetToken.expirationMessageKey|trans(resetToken.expirationMessageData, 'ResetPasswordBundle') %}
+    <p>{{ 'The link expires in %expiry%. If you do not receive an email, check your spam folder.'|trans({'%expiry%': expiry}) }}</p>
+{% endblock %}
+
+{% block links %}
+    <a class="link link-primary link-hover" href="{{ path('app_forgot_password_request') }}">{{ 'Request a new link after the link expires'|trans }}</a>
+    {{ parent() }}
 {% endblock %}

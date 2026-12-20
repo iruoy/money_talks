@@ -2,33 +2,35 @@
 
 {% block title %}{{ block('admin_title') }} | {{ 'Administration'|trans }} | Money Talks{% endblock %}
 
-{% block header_actions %}
-    <div class="flex flex-wrap items-center gap-2">
-        <twig:Button as="a" variant="outline" href="{{ path('app_home') }}">{{ 'Back to converter'|trans }}</twig:Button>
-        {{ parent() }}
-    </div>
+{% block header_link %}
+    <twig:Button as="a" size="sm" href="{{ path('app_home') }}">
+        {{ ux_icon('chevron', {class: 'hidden size-4 rotate-180 sm:block', fill: 'none'}) }}
+        {{ 'Back to converter'|trans }}
+    </twig:Button>
+{% endblock %}
+
+{% block navigation %}
+    <nav aria-label="{{ 'Administration'|trans }}" class="border-t border-base-300 py-2">
+        <ul class="menu menu-horizontal w-full justify-center gap-1 p-0 md:justify-start">
+            {% for route, item in {
+                admin_dashboard: ['Dashboard', 'overview'],
+                admin_users: ['Users', 'users'],
+                admin_allowed_ips: ['Allowed IP entries', 'shield'],
+                admin_exchange_rates: ['Exchange rates', 'chart'],
+                admin_synchronizations: ['Synchronizations', 'refresh'],
+            } %}
+                <li>
+                    <a href="{{ path(route) }}" class="px-2 font-medium sm:px-3"{% if app.current_route == route %} aria-current="page"{% endif %}>
+                        {{ ux_icon(item[1], {class: 'hidden size-4 lg:block', fill: 'none'}) }}
+                        {{ item[0]|trans }}
+                    </a>
+                </li>
+            {% endfor %}
+        </ul>
+    </nav>
 {% endblock %}
 
 {% block body %}
-    <div class="grid gap-6 lg:grid-cols-[14rem_minmax(0,1fr)]">
-        <nav aria-label="{{ 'Administration'|trans }}">
-            <ul class="menu w-full flex-row flex-wrap gap-1 rounded-box bg-base-100 lg:flex-col">
-                {% for route, label in {
-                    admin_dashboard: 'Dashboard',
-                    admin_users: 'Users',
-                    admin_allowed_ips: 'Allowed IP entries',
-                    admin_exchange_rates: 'Exchange rates',
-                    admin_synchronizations: 'Synchronizations',
-                } %}
-                    <li>
-                        <a href="{{ path(route) }}"{% if app.current_route == route %} class="menu-active" aria-current="page"{% endif %}>{{ label|trans }}</a>
-                    </li>
-                {% endfor %}
-            </ul>
-        </nav>
-        <div class="min-w-0">
-            <h1 class="mb-4 text-2xl font-semibold">{% block admin_title %}{% endblock %}</h1>
-            {% block admin_content %}{% endblock %}
-        </div>
-    </div>
+    <h1 class="mb-5 text-2xl font-bold tracking-tight">{% block admin_title %}{% endblock %}</h1>
+    {% block admin_content %}{% endblock %}
 {% endblock %}

@@ -4,9 +4,7 @@
         <meta charset="UTF-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <title>{% block title %}Money Talks{% endblock %}</title>
-        {% block stylesheets %}
-        {% endblock %}
-
+        {% block stylesheets %}{% endblock %}
         {% block javascripts %}
             {% block importmap %}{{ importmap('app') }}{% endblock %}
         {% endblock %}
@@ -16,22 +14,31 @@
             {{ 'Skip to main content'|trans }}
         </a>
         <header class="border-b border-base-300 bg-base-100">
-            <div class="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6 lg:px-8">
-                <span class="inline-flex items-center gap-2 text-lg font-semibold">
-                    {{ ux_icon('exchange', {class: 'size-5', fill: 'none'}) }}
-                    Money Talks
-                </span>
-                {% block header_actions %}
-                    {% if app.user %}
-                        <form method="post" action="{{ path('app_logout') }}">
-                            <input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('logout') }}">
-                            <twig:Button type="submit" variant="ghost">{{ 'Sign out'|trans }}</twig:Button>
-                        </form>
-                    {% endif %}
-                {% endblock %}
+            <div class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
+                <div class="navbar gap-2 px-0">
+                    <span class="inline-flex items-center gap-2 text-base font-bold tracking-tight whitespace-nowrap sm:text-lg">
+                        <span class="hidden size-8 shrink-0 place-items-center rounded-lg bg-primary text-primary-content sm:grid">
+                            {{ ux_icon('exchange', {class: 'size-5', fill: 'none'}) }}
+                        </span>
+                        Money Talks
+                    </span>
+                    <div class="ml-auto flex items-center gap-1 sm:gap-3">
+                        {% block header_link %}{% endblock %}
+                        {% if app.user %}
+                            <form method="post" action="{{ path('app_logout') }}">
+                                <input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('logout') }}">
+                                <twig:Button type="submit" variant="ghost" size="sm" class="max-sm:px-1" :title="'Sign out'|trans">
+                                    {{ ux_icon('logout', {class: 'size-4', fill: 'none'}) }}
+                                    <span class="sr-only sm:not-sr-only">{{ 'Sign out'|trans }}</span>
+                                </twig:Button>
+                            </form>
+                        {% endif %}
+                    </div>
+                </div>
+                {% block navigation %}{% endblock %}
             </div>
         </header>
-        <main id="main-content" tabindex="-1" class="mx-auto min-w-0 max-w-6xl px-4 py-6 sm:px-6 sm:py-10 lg:px-8">
+        <main id="main-content" tabindex="-1" class="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-5 sm:py-8">
             {% block body %}{% endblock %}
         </main>
     </body>

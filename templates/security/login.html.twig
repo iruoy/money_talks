@@ -1,31 +1,29 @@
-{% extends 'base.html.twig' %}
+{% extends 'security/layout.html.twig' %}
 
-{% block title %}{{ 'Sign in'|trans }} | {{ parent() }}{% endblock %}
+{% block heading %}{{ 'Sign in'|trans }}{% endblock %}
 
-{% block body %}
-    <twig:Card variant="border" class="mx-auto max-w-sm">
-        <twig:Card:Body>
-            <twig:Card:Title as="h1">{{ 'Sign in'|trans }}</twig:Card:Title>
-            {% if error %}
-                <twig:Alert color="error">{{ 'Invalid credentials.'|trans({}, 'security') }}</twig:Alert>
-            {% endif %}
-            <form method="post" action="{{ path('app_login') }}" class="grid gap-4">
-                <div>
-                    <twig:Label for="username">{{ 'Username'|trans }}</twig:Label>
-                    <twig:Input class="w-full" id="username" name="_username" type="text" value="{{ last_username }}" autocomplete="username" required autofocus/>
-                </div>
-                <div>
-                    <twig:Label for="password">{{ 'Password'|trans }}</twig:Label>
-                    <twig:Input class="w-full" id="password" name="_password" type="password" autocomplete="current-password" required/>
-                </div>
-                <twig:Label for="remember_me">
-                    <twig:Checkbox id="remember_me" name="_remember_me" color="primary"/>
-                    {{ 'Remember me'|trans }}
-                </twig:Label>
-                <input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('authenticate') }}">
-                <twig:Button type="submit" color="primary">{{ 'Sign in'|trans }}</twig:Button>
-            </form>
-            <a class="link link-primary" href="{{ path('app_forgot_password_request') }}">{{ 'Forgot your password?'|trans }}</a>
-        </twig:Card:Body>
-    </twig:Card>
+{% block content %}
+    {% if error %}
+        <twig:Alert color="error">{{ 'Invalid credentials.'|trans({}, 'security') }}</twig:Alert>
+    {% endif %}
+    <form method="post" action="{{ path('app_login') }}" class="grid gap-4">
+        <div class="grid gap-1.5">
+            <twig:Label for="username">{{ 'Username'|trans }}</twig:Label>
+            <twig:Input class="w-full" id="username" name="_username" type="text" value="{{ last_username }}" autocomplete="username" required autofocus/>
+        </div>
+        <div class="grid gap-1.5">
+            <twig:Label for="password">{{ 'Password'|trans }}</twig:Label>
+            <twig:Input class="w-full" id="password" name="_password" type="password" autocomplete="current-password" required/>
+        </div>
+        <twig:Label class="cursor-pointer" for="remember_me">
+            <twig:Checkbox id="remember_me" name="_remember_me" color="primary" size="sm"/>
+            {{ 'Remember me'|trans }}
+        </twig:Label>
+        <input type="hidden" name="_csrf_token" data-controller="csrf-protection" value="{{ csrf_token('authenticate') }}">
+        <twig:Button type="submit" color="primary">{{ 'Sign in'|trans }}</twig:Button>
+    </form>
+{% endblock %}
+
+{% block links %}
+    <a class="link link-primary link-hover" href="{{ path('app_forgot_password_request') }}">{{ 'Forgot your password?'|trans }}</a>
 {% endblock %}
